@@ -1,0 +1,1411 @@
+-- Planner: builds the route.
+--
+-- Each quest becomes ordered stops: pick up, objectives, turn in. Picking which
+-- quests to do and in what order is a prize-collecting routing problem with
+-- precedence rules, which is too slow to solve exactly in the client. We use:
+--   1. Rank candidates by standalone XP per minute and keep the best N.
+--   2. Insert quests already in the log first (they are free XP from here).
+--   3. Cheapest insertion: repeatedly add the quest whose stops add the most
+--      value per extra second, respecting pickup < objectives < turn-in and the
+--      quest log cap, until the time horizon is full.
+--   4. Relocation passes: move single stops to cheaper positions.
+-- Everything runs in a frame-budgeted coroutine and reruns on every state change.
+
+local _, ns = ...
+if ns.disabled then return end
+
+local Geo, Sc, U = ns.Geo, ns.Score, ns.Util
+local P = { plan = nil, pending = false }
+ns.Planner = P
+
+local MAX_CANDIDATES = 60   -- best overall, travel from here included
+local PER_ZONE = 4          -- plus the best few in every zone, so other zones get a look
+local CLUSTER_SHARE = 0.5   -- share of a new zone's other quests credited to the first one placed there
+
+-- The Hearthstone only counts for the first leg, from where you stand.
+local function travel(a, b, level)
+    return (Geo.TravelTime(a, b, level, a ~= nil and a == P.from))
+end
+
+-- Stops for one quest. Objectives without a location fold their work into the turn-in.
+local function makeStops(rec, level)
+    local stops = {}
+    local active = ns.State.active[rec.id]
+    -- Dungeon quests: objectives happen inside, so the route only picks them up
+    -- (when preparing that dungeon) and hands them in once complete.
+    if rec.dungeon then
+        if active then
+            if not active.complete then return {} end
+            local finish = rec.finish or rec.start
+            return finish and { { quest = rec.id, kind = "turnin", point = finish, work = 5 } } or {}
+        end
+        -- Zone cleanup with dungeon quests on: pick them all up; the turn-in joins
+        -- the route once the dungeon is done.
+        local cl = ns.Filter.cleanup
+        if (ns.Dungeons.IsPrepQuest(rec.id) or (cl and cl.dungeon)) and rec.start then
+            return { { quest = rec.id, kind = "pickup", point = rec.start, work = 5 } }
+        end
+        return {}
+    end
+    local orphanWork = 0
+    if not active then
+        if rec.start then
+            stops[#stops + 1] = { quest = rec.id, kind = "pickup", point = rec.start, work = 5 }
+        else
+            -- Started by an item in your bags: can be accepted anywhere.
+            stops[#stops + 1] = { quest = rec.id, kind = "pickup", anywhere = true, work = 3 }
+        end
+    end
+    if not (active and active.complete) then
+        for i, o in ipairs(rec.objectives) do
+            local secs, left = Sc.ObjectiveSeconds(rec, i, o, level)
+            if secs > 0 then
+                if o.point then
+                    stops[#stops + 1] = { quest = rec.id, kind = "objective", index = i, point = o.point,
+                                          work = secs, left = left, text = o.text, objKind = o.kind,
+                                          source = o.source, how = o.how }
+                elseif active then
+                    -- In your log with no known place to do it: its own step, so the
+                    -- route never says "turn in" before it is done.
+                    stops[#stops + 1] = { quest = rec.id, kind = "objective", index = i, anywhere = true,
+                                          work = secs, left = left, text = o.text, objKind = o.kind, unknown = true }
+                else
+                    orphanWork = orphanWork + secs
+                end
+            end
+        end
+    end
+    local finish = rec.finish or rec.start
+    if not finish and #stops > 0 then
+        -- No known turn-in location; skip the quest rather than route to nowhere.
+        return {}
+    end
+    if finish then
+        stops[#stops + 1] = { quest = rec.id, kind = "turnin", point = finish, work = 5 + orphanWork }
+    end
+    return stops
+end
+
+-- "Anywhere" stops (using a quest item) cost no travel and leave you where you were.
+local function routeTime(route, from, level)
+    local t, pos = 0, from
+    for i = 1, #route do
+        local st = route[i]
+        if st.anywhere then
+            t = t + st.work
+        else
+            t = t + travel(pos, st.point, level) + st.work
+            pos = st.point
+        end
+    end
+    return t
+end
+
+local function pointBefore(route, pos, from)
+    for j = pos - 1, 1, -1 do
+        if not route[j].anywhere then return route[j].point end
+    end
+    return from
+end
+
+local function pointAt(route, pos)
+    for j = pos, #route do
+        if not route[j].anywhere then return route[j].point end
+    end
+    return nil
+end
+
+-- Max concurrent quests in the log along the route must stay under the cap.
+local function logFits(route, cap)
+    local open = ns.State.activeCount
+    for i = 1, #route do
+        local s = route[i]
+        if s.kind == "pickup" then
+            open = open + 1
+            if open > cap then return false end
+        elseif s.kind == "turnin" then
+            open = open - 1
+        end
+    end
+    return true
+end
+
+-- Cost of inserting stop between route[pos-1] and route[pos].
+local function insertDelta(route, pos, stop, from, level)
+    if stop.anywhere then return stop.work end
+    local prev = pointBefore(route, pos, from)
+    local nxt = pointAt(route, pos)
+    local d = travel(prev, stop.point, level) + stop.work
+    if nxt then d = d + travel(stop.point, nxt, level) - travel(prev, nxt, level) end
+    return d
+end
+
+local function posOf(route, quest, kind)
+    for i = 1, #route do
+        local st = route[i]
+        if st.quest == quest and st.kind == kind then return i end
+    end
+    return nil
+end
+
+-- Earliest legal slot for a pickup that must follow other quests' turn-ins.
+local function afterPos(route, after)
+    local minPos = 1
+    if after then
+        for q in pairs(after) do
+            local p = posOf(route, q, "turnin")
+            if p and p + 1 > minPos then minPos = p + 1 end
+        end
+    end
+    return minPos
+end
+
+-- Insert all of a quest's stops greedily in order. Returns new route and added time.
+local function tryInsert(route, stops, from, level)
+    local r = {}
+    for i = 1, #route do r[i] = route[i] end
+    local minPos = afterPos(r, stops[1] and stops[1].after)
+    local added = 0
+    for _, stop in ipairs(stops) do
+        local bestPos, bestD = nil, math.huge
+        for pos = minPos, #r + 1 do
+            local d = insertDelta(r, pos, stop, from, level)
+            if d < bestD then bestPos, bestD = pos, d end
+        end
+        table.insert(r, bestPos, stop)
+        added = added + bestD
+        minPos = bestPos + 1
+    end
+    return r, added
+end
+
+-- Allowed insert positions for route[i] once it has been removed, given its
+-- quest's other stops. Must be called before the removal.
+local function bounds(route, i)
+    local stop = route[i]
+    local q = stop.quest
+    local lo, hi = 1, #route
+    for j = i - 1, 1, -1 do if route[j].quest == q then lo = j + 1 break end end
+    for j = i + 1, #route do if route[j].quest == q then hi = j - 1 break end end
+    -- Cross-quest order: a follow-up's pickup stays after its prerequisite's turn-in.
+    if stop.after then
+        for pre in pairs(stop.after) do
+            local p = posOf(route, pre, "turnin")
+            if p and p < i and p + 1 > lo then lo = p + 1 end
+        end
+    end
+    if stop.kind == "turnin" then
+        for j = i + 1, #route do
+            local other = route[j]
+            if other.kind == "pickup" and other.after and other.after[q] and j - 1 < hi then hi = j - 1 end
+        end
+    end
+    return lo, hi
+end
+
+local function relocate(route, from, level, cap)
+    local improved = true
+    local passes = 0
+    while improved and passes < 3 do
+        improved = false
+        passes = passes + 1
+        local base = routeTime(route, from, level)
+        for i = 1, #route do
+            local lo, hi = bounds(route, i)
+            local stop = table.remove(route, i)
+            local bestPos, bestT = i, base
+            -- bounds() was computed before removal; its hi is already the last legal slot.
+            for pos = lo, hi do
+                table.insert(route, pos, stop)
+                if logFits(route, cap) then
+                    local t = routeTime(route, from, level)
+                    if t < bestT - 1 then bestPos, bestT = pos, t end
+                end
+                table.remove(route, pos)
+                U.Yield()
+            end
+            table.insert(route, bestPos, stop)
+            if bestPos ~= i then improved = true; base = bestT end
+        end
+    end
+    return route
+end
+
+-- opts.keep: keep the current route's order and only add or drop quests, so the
+-- route does not reshuffle while you play. A full rebuild happens for settings,
+-- skips and /ws replan.
+function P.Build(opts)
+    opts = opts or {}
+    if P.turnIn then return P.BuildTurnIn() end
+    ns.Filter.cleanup = nil
+    if ns.Explore and ns.Explore.Zone() then return P.BuildExplore() end
+    if ns.Cleanup and ns.Cleanup.Area() then return P.BuildCleanup() end
+    P.fresh = nil
+    local S = ns.State
+    local level = S.level
+    local from = Geo.PlayerPoint()
+    P.from = from
+    local horizon = ns.profile.horizonMinutes * 60
+    if (ns.profile.sessionMinutes or 0) > 0 then horizon = ns.profile.sessionMinutes * 60 end
+    if ns.Services then ns.Services.visitedMerchant = false end
+    local cap = S.logCap or ns.profile.maxQuestLog
+    local previous = {}
+    if P.plan then for id in pairs(P.plan.quests) do previous[id] = true end end
+
+    local F = ns.Filter
+    wipe(F.assumeDone)
+    local candidates = F.Candidates(level)
+
+    -- Standalone XP per second, used to keep the search small.
+    local function score(rec, after)
+        local stops = makeStops(rec, level)
+        if #stops == 0 then return nil end
+        if after and stops[1].kind == "pickup" then stops[1].after = after end
+        local t = routeTime(stops, from, level) + 1
+        local value = Sc.Value(rec, level)
+        if previous[rec.id] then value = value * ns.profile.stickiness end
+        local work = 0
+        for _, st in ipairs(stops) do work = work + st.work end
+        local first = stops[1].point or (stops[2] and stops[2].point)
+        return { rec = rec, stops = stops, value = value, rate = value / t, active = S.active[rec.id] ~= nil,
+                 localRate = value / (work + 60), area = first and first.area }
+    end
+    local scored = {}
+    for _, rec in ipairs(candidates) do
+        local okCall, c = U.Try(score, rec)
+        if not okCall then
+            if not F.badQuests[rec.id] then
+                F.badQuests[rec.id] = tostring(c)
+                ns.ReportError("scoring quest " .. rec.id, c)
+            end
+        elseif c then
+            scored[#scored + 1] = c
+        end
+        U.Yield()
+    end
+    table.sort(scored, function(a, b)
+        if a.active ~= b.active then return a.active end
+        return a.rate > b.rate
+    end)
+
+    -- What is on offer, zone by zone, for picking a focus (before any focus).
+    local available = {}
+    do
+        local byArea = {}
+        for _, c in ipairs(scored) do
+            if not c.active and c.area then
+                local z = byArea[c.area]
+                if not z then
+                    z = { area = c.area, count = 0, xp = 0, quests = {} }
+                    byArea[c.area] = z
+                    available[#available + 1] = z
+                end
+                z.count = z.count + 1
+                z.xp = z.xp + Sc.XP(c.rec, level)
+                z.quests[#z.quests + 1] = c.rec.id
+            end
+        end
+        table.sort(available, function(a, b) return a.xp > b.xp end)
+    end
+
+    -- Focus: plan around one zone (and one quest in it) for a change of pace.
+    -- Quests elsewhere, even ones in your log, wait until the focus is cleared.
+    local focus = ns.char.focus
+    local function inFocus(c)
+        if not focus or not focus.area then return true end
+        if focus.quest == c.rec.id or c.area == focus.area then return true end
+        for _, st in ipairs(c.stops or {}) do
+            if st.point and st.point.area == focus.area then return true end
+        end
+        return false
+    end
+    -- Hardcore: a quest several zones away is a long, risky trip; grinding near
+    -- where you are is the safer way to the level. Quests in your log stay.
+    local farCount, farExample = 0, nil
+    local function nearEnough(c)
+        if not P.TooFar(c, from, level) then return true end
+        farCount = farCount + 1
+        farExample = farExample or c.rec
+        return false
+    end
+    local function allowed(c) return inFocus(c) and nearEnough(c) end
+    do
+        local kept = {}
+        for _, c in ipairs(scored) do if allowed(c) then kept[#kept + 1] = c end end
+        scored = kept
+    end
+
+    local route, total, chosen = {}, 0, {}
+    local pool, inPool = {}, {}
+
+    -- Placing a quest in the route can unlock its follow-ups. Treat it as done,
+    -- re-check the quests it unlocks, and add any that now pass to the pool with
+    -- an ordering constraint: their pickup comes after this quest's turn-in.
+    local function unlockFrom(id)
+        F.assumeDone[id] = true
+        local idx = ns.Data.unlocks[id] or {}
+        local rec = ns.Data.Get(id)
+        local ids = {}
+        for _, b in ipairs(idx) do ids[#ids + 1] = b end
+        if rec and rec.next then ids[#ids + 1] = rec.next end
+        for _, b in ipairs(rec and rec.children or {}) do ids[#ids + 1] = b end
+        for _, b in ipairs(ids) do
+            if not chosen[b] and not inPool[b] and not S.active[b] then
+                local ok, _, brec = F.Check(b, level)
+                if ok then
+                    local after = {}
+                    local function need(list)
+                        for _, pre in ipairs(list or {}) do
+                            pre = math.abs(pre)
+                            if F.assumeDone[pre] and not S.completed[pre] then after[pre] = true end
+                        end
+                    end
+                    need(brec.preSingle)
+                    need(brec.preGroup)
+                    if rec and rec.next == b then after[id] = true end
+                    local c = score(brec, next(after) and after or nil)
+                    if c and allowed(c) then
+                        pool[#pool + 1] = c
+                        inPool[b] = true
+                    end
+                end
+            end
+        end
+    end
+
+    local byId = {}
+    for _, c in ipairs(scored) do byId[c.rec.id] = c end
+
+    -- Prerequisite chains: a good quest blocked only by out-levelled prerequisites
+    -- becomes one bundle (prerequisites first, in order), ranked on the value of
+    -- all its quests against the time all of them take.
+    local bundles = {}
+    if ns.profile.prereqChains then
+        for id, idx in pairs(ns.Data.index) do
+            if not byId[id] and F.Prefilter(id, idx, level) then
+                local okC, ok, why = U.Try(F.Check, id, level)
+                if okC and not ok and (why == "prerequisite" or why == "prerequisites") then
+                    local okP, chain = U.Try(F.PrereqChain, id, level, ns.profile.prereqDepth)
+                    -- Only chains that need an out-levelled quest. Chains of quests at
+                    -- your level are already handled by normal chain unlocks.
+                    local needsGrey = false
+                    for _, q in ipairs(okP and chain or {}) do
+                        local qi = ns.Data.index[q]
+                        if qi and qi.level and ns.State.IsTrivial(qi.level, level) then needsGrey = true end
+                    end
+                    if okP and chain and needsGrey then
+                        local rootRec = ns.Data.Get(id)
+                        local members, entries, stops, value = {}, {}, {}, 0
+                        local prev
+                        local okB = true
+                        for k = 1, #chain + 1 do
+                            local q = chain[k] or id
+                            local rec = ns.Data.Get(q)
+                            local mstops = rec and makeStops(rec, level) or {}
+                            if #mstops == 0 or mstops[1].kind ~= "pickup" then okB = false break end
+                            if prev then mstops[1].after = { [prev] = true } end
+                            if q ~= id then
+                                mstops[1].unlocks = rootRec.name
+                                mstops[1].chainPos, mstops[1].chainLen = k, #chain + 1
+                            end
+                            for _, st in ipairs(mstops) do stops[#stops + 1] = st end
+                            local v = Sc.Value(rec, level)
+                            value = value + v
+                            members[#members + 1] = q
+                            entries[q] = { rec = rec, stops = mstops, value = v }
+                            prev = q
+                        end
+                        if okB then
+                            if previous[id] then value = value * ns.profile.stickiness end
+                            local t = routeTime(stops, from, level) + 1
+                            local work = 0
+                            for _, st in ipairs(stops) do work = work + st.work end
+                            bundles[#bundles + 1] = { rec = rootRec, stops = stops, value = value, rate = value / t,
+                                members = members, entries = entries, localRate = value / (work + 60),
+                                area = stops[1].point and stops[1].point.area }
+                        end
+                    end
+                end
+            end
+            U.Yield()
+        end
+        table.sort(bundles, function(a, b) return a.rate > b.rate end)
+        for i = #bundles, (ns.profile.maxPrereqBundles or 30) + 1, -1 do bundles[i] = nil end
+        -- Members can be kept in a stable route like any quest.
+        for _, b in ipairs(bundles) do
+            for q, e in pairs(b.entries) do if not byId[q] then byId[q] = e end end
+        end
+    end
+
+    -- Stable routing: lay the previous route's remaining steps back down in the
+    -- same order, for every quest that is still doable. New quests are added
+    -- around them below.
+    local keepSteps = opts.keep and P.plan and P.plan.steps
+    if keepSteps and #keepSteps > 0 then
+        local placed = {}
+        for _, old in ipairs(keepSteps) do
+            local c = byId[old.quest]
+            if c then
+                for _, st in ipairs(c.stops) do
+                    if not placed[st] and st.kind == old.kind and (st.kind ~= "objective" or st.index == old.index) then
+                        placed[st] = true
+                        route[#route + 1] = st
+                        chosen[c.rec.id] = c
+                        break
+                    end
+                end
+            end
+        end
+        -- A kept quest with a stop that did not fit the old order is planned again from scratch.
+        for id, c in pairs(chosen) do
+            local complete = true
+            for _, st in ipairs(c.stops) do if not placed[st] then complete = false end end
+            if not complete then
+                chosen[id] = nil
+                for i = #route, 1, -1 do if route[i].quest == id then table.remove(route, i) end end
+            end
+        end
+        if not logFits(route, cap) then
+            route, chosen = {}, {}
+        end
+    end
+
+    -- Active quests first: their pickup cost is already paid. Wherever they are,
+    -- they go in the route.
+    for _, c in ipairs(scored) do
+        if chosen[c.rec.id] then
+            -- already placed from the kept route
+        elseif c.active then
+            route = tryInsert(route, c.stops, from, level)
+            chosen[c.rec.id] = c
+        elseif #pool < MAX_CANDIDATES then
+            pool[#pool + 1] = c
+            inPool[c.rec.id] = true
+        end
+        U.Yield()
+    end
+    -- Quests are not limited to your zone. Add the best few from every other zone,
+    -- ranked without travel, so a strong zone elsewhere can win once travel is counted.
+    local byZone = {}
+    for _, c in ipairs(scored) do
+        if not c.active and not inPool[c.rec.id] and c.area then
+            byZone[c.area] = byZone[c.area] or {}
+            table.insert(byZone[c.area], c)
+        end
+    end
+    for _, list in pairs(byZone) do
+        table.sort(list, function(a, b) return a.localRate > b.localRate end)
+        for i = 1, math.min(PER_ZONE, #list) do
+            pool[#pool + 1] = list[i]
+            inPool[list[i].rec.id] = true
+        end
+    end
+
+    for _, b in ipairs(bundles) do if allowed(b) then pool[#pool + 1] = b end end
+    local nChainsChosen = 0
+    -- "Prefer" ranks a chain as if it paid off half again, so good chains nearby
+    -- make the route even when slightly slower than other quests.
+    local chainBoost = ns.profile.prereqMode == "worth" and 1 or (ns.profile.prereqBoost or 1.5)
+
+    -- Going to a new zone costs travel once, then the quests there are cheap. When
+    -- scoring the first quest in a zone the route has not visited, credit it with a
+    -- share of the other pool quests waiting there.
+    local function areasInRoute()
+        local seen = {}
+        for _, st in ipairs(route) do if st.point and st.point.area then seen[st.point.area] = true end end
+        return seen
+    end
+    local function clusterBonus(c, visited)
+        if not c.area or visited[c.area] then return 0 end
+        local values = {}
+        for _, o in ipairs(pool) do
+            if o ~= c and o.area == c.area and not chosen[o.rec.id] then values[#values + 1] = o.value end
+        end
+        table.sort(values, function(a, b) return a > b end)
+        local sum = 0
+        for i = 1, math.min(3, #values) do sum = sum + values[i] end
+        return sum * CLUSTER_SHARE
+    end
+    total = routeTime(route, from, level)
+    for id in pairs(chosen) do unlockFrom(id) end
+
+    -- Quests that only one of can be done (breadcrumbs from several givers).
+    local function altChosen(id)
+        local okX, alts = pcall(ns.LibQuestieDB.Quest.exclusiveTo, id)
+        for _, a in ipairs(okX and alts or {}) do if chosen[a] then return true end end
+        -- Holiday quests the data lists twice under one name: route only one.
+        if ns.Holiday and ns.Holiday.EventOf(id) then
+            local rec = ns.Data.Get(id)
+            for other in pairs(chosen) do
+                if other ~= id and ns.Holiday.EventOf(other) then
+                    local o = ns.Data.Get(other)
+                    if o and rec and o.name == rec.name then return true end
+                end
+            end
+        end
+        return false
+    end
+
+    -- Class chain focus: every class quest you can do goes in, whatever the travel,
+    -- and the follow-ups it opens join in the next round. They move to the front
+    -- once the route is built (P.FocusClass).
+    local classSeconds = 0
+    do
+        local before = total
+        for _ = 1, 6 do
+            local added = false
+            for _, c in ipairs(pool) do
+                if P.IsFocus(c.rec) and not c.members and not chosen[c.rec.id] and not altChosen(c.rec.id) then
+                    local r = tryInsert(route, c.stops, from, level)
+                    if logFits(r, cap) then
+                        route = r
+                        chosen[c.rec.id] = c
+                        unlockFrom(c.rec.id)
+                        added = true
+                    end
+                end
+                U.Yield()
+            end
+            if not added then break end
+        end
+        total = routeTime(route, from, level)
+        -- The chain's time does not eat into the leveling route's time budget.
+        classSeconds = math.max(0, total - before)
+    end
+
+    while true do
+        local best, bestRate, bestRoute
+        local visited = areasInRoute()
+        for _, c in ipairs(pool) do
+            local blocked = chosen[c.rec.id] ~= nil or altChosen(c.rec.id)
+            for _, m in ipairs(c.members or {}) do if chosen[m] then blocked = true end end
+            if not blocked then
+                local r, added = tryInsert(route, c.stops, from, level)
+                if (total + added <= horizon + classSeconds or #route == 0) and logFits(r, cap) then
+                    local value = c.value
+                    if c.members then value = value * chainBoost end
+                    local rate = (value + clusterBonus(c, visited)) / math.max(added, 1)
+                    if rate > (bestRate or 0) then best, bestRate, bestRoute = c, rate, r end
+                end
+            end
+            U.Yield()
+        end
+        if not best then break end
+        route = bestRoute
+        total = routeTime(route, from, level)
+        if best.members then
+            nChainsChosen = nChainsChosen + 1
+            for _, m in ipairs(best.members) do
+                chosen[m] = best.entries[m]
+                unlockFrom(m)
+            end
+        else
+            chosen[best.rec.id] = best
+            unlockFrom(best.rec.id)
+        end
+    end
+    wipe(F.assumeDone)
+
+    if not keepSteps then route = relocate(route, from, level, cap) end
+
+    -- Stops besides quests: dungeon entrance, training, vendor, end of session.
+    for i = #route, 1, -1 do
+        if route[i].quest and route[i].quest < 0 then table.remove(route, i) end
+    end
+    local questSteps = #route
+    -- Extras never cost you the quest route: a failure here is reported and skipped.
+    local okEntrance, entrance = U.Try(ns.Dungeons.EntranceStep)
+    if okEntrance and entrance then route[#route + 1] = entrance end
+    local okSvc, withServices = U.Try(ns.Services.Add, route, from, level, function(r, stops) return tryInsert(r, stops, from, level) end)
+    if okSvc then route = withServices else ns.ReportError("extra stops", withServices) end
+    -- Legacy exploration objectives nearby, when they add little time.
+    if ns.Legacy then
+        local limit = ns.profile.legacyDetourSeconds or 90
+        local okL, stops = U.Try(ns.Legacy.NearbyStops, level)
+        for _, stop in ipairs(okL and stops or {}) do
+            local r, added = tryInsert(route, { stop }, from, level)
+            if added <= limit then route = r end
+        end
+    end
+    total = routeTime(route, from, level)
+
+    -- Expected seconds for each step (travel to it plus its work), for accuracy tracking.
+    do
+        local pos = from
+        for _, st in ipairs(route) do
+            local t = st.work
+            if not st.anywhere then
+                t = t + travel(pos, st.point, level)
+                pos = st.point
+            end
+            st.eta = t
+        end
+    end
+
+    local xp, quests = 0, {}
+    for id, c in pairs(chosen) do
+        quests[id] = true
+        xp = xp + Sc.XP(c.rec, level)
+    end
+
+    local plan = { steps = route, quests = quests, seconds = total, xp = xp, level = level,
+                   candidates = #candidates, builtAt = time(),
+                   prereqChains = #bundles, prereqChosen = nChainsChosen, available = available,
+                   tooFar = farCount > 0 and { count = farCount, example = farExample and farExample.name } or nil }
+    if focus and focus.area then
+        plan.focus = focus
+        -- Nothing left in the focus zone at your level: back to normal planning.
+        local any = false
+        for _, st in ipairs(route) do if st.quest and st.quest > 0 then any = true break end end
+        if not any then plan.focusEmpty = true end
+    end
+
+    local reordered = P.FocusClass(plan.steps)
+    if P.GroupTimed(plan.steps) or reordered then plan.seconds = routeTime(plan.steps, from, level) end
+    P.DropOrphans(plan.steps)
+    plan.questSteps = questSteps
+    if ns.Pet then
+        local okPet, petStep = U.Try(ns.Pet.Step, from, plan.steps)
+        if okPet and petStep then
+            -- After any timed quest with its clock running.
+            local at = 1
+            while plan.steps[at] and plan.steps[at].quest and ns.State.timers[plan.steps[at].quest] do at = at + 1 end
+            table.insert(plan.steps, at, petStep)
+            plan.seconds = plan.seconds + petStep.work
+            plan.xp = plan.xp + (petStep.playerXP or 0)
+            plan.pet = petStep
+            plan.petSeconds, plan.petXP = petStep.work, petStep.playerXP or 0
+        end
+    end
+    if questSteps == 0 then
+        -- Nothing doable now. Find the next level where something opens up, and
+        -- the best place to grind until then.
+        for k = 1, 5 do
+            if level + k > (S.maxLevel or 60) then break end
+            if #F.Candidates(level + k) > 0 then plan.unlockLevel = level + k break end
+        end
+        local okSpot, spot = U.Try(ns.Dungeons.GrindSpot, level, from)
+        if not okSpot then ns.ReportError("grind spot", spot) spot = nil end
+        if spot then
+            local untilLevel = plan.unlockLevel or (level + 1)
+            plan.grind = spot
+            plan.steps[#plan.steps + 1] = { quest = -5, kind = "grind", point = spot.point, work = 0, untilLevel = untilLevel,
+                title = "Grind to level " .. untilLevel,
+                action = string.format("Kill %s (level %d-%d)", tostring(spot.name), spot.min or 0, spot.max or 0),
+                why = plan.tooFar and string.format("Hardcore: the %d quest%s you could do now %s more than %d zones away; grinding here is safer than the trip.",
+                    plan.tooFar.count, plan.tooFar.count == 1 and "" or "s", plan.tooFar.count == 1 and "is" or "are", ns.profile.hardcoreMaxZones) or nil }
+        end
+    end
+    return plan
+end
+
+local SENTENCE_VERBS = {
+    kill = true, slay = true, collect = true, bring = true, escort = true, find = true, use = true,
+    destroy = true, investigate = true, defeat = true, protect = true, speak = true, talk = true,
+    obtain = true, gather = true, retrieve = true, deliver = true, explore = true, locate = true,
+    attack = true, burn = true, free = true, rescue = true, survive = true, tame = true, place = true,
+    activate = true, open = true, search = true, recover = true, discover = true, visit = true, travel = true,
+}
+
+-- Pieces of a step for display: quest name, and an action naming who or what
+-- gives and takes the quest.
+-- " (1 of 3, unlocks Name)" on a prerequisite's pickup step.
+function P.UnlockNote(step)
+    if not step.unlocks then return "" end
+    if step.chainPos then
+        return string.format(" (%d of %d, unlocks %s)", step.chainPos, step.chainLen, step.unlocks)
+    end
+    return " (unlocks " .. step.unlocks .. ")"
+end
+
+function P.Parts(step)
+    if step.title then return step.title, step.action or "" end
+    local rec = ns.Data.Get(step.quest)
+    local name = rec and rec.name or ("Quest " .. step.quest)
+    local who = step.point and step.point.name
+    local isObject = step.point and step.point.who == "object"
+    if step.kind == "pickup" then
+        if step.anywhere then
+            return name, "Use " .. (rec and rec.startItemName or "the quest item") .. " to accept"
+        end
+        local tail = P.UnlockNote(step)
+        if who then return name, (isObject and "Accept at " or "Accept from ") .. who .. tail end
+        return name, "Accept" .. tail
+    end
+    if step.kind == "turnin" then
+        if who then return name, (isObject and "Turn in at " or "Turn in to ") .. who end
+        return name, "Turn in"
+    end
+    local verb = ({ kill = "Kill ", item = "Collect ", object = "Use " })[step.objKind] or ""
+    if step.how == "vendor" then verb = "Buy " end
+    local what = step.text
+    if not what or what == "" then what = "Objective" verb = "" end
+    -- QuestieDB text is sometimes already a sentence ("Escort Pal'juh..."); only
+    -- prefix bare names like "Mottled Boar".
+    local first = what:match("^(%a+)")
+    local _, words = what:gsub("%S+", "")
+    if (first and SENTENCE_VERBS[first:lower()]) or words > 4 then verb = "" end
+    what = verb .. what
+    if step.source then what = what .. " from " .. step.source end
+    if step.left and step.left > 1 then what = what .. " (" .. step.left .. ")" end
+    if step.unknown then what = what .. " (no known location; check your bank or the quest text)" end
+    return name, what
+end
+
+-- One-line label.
+function P.Describe(step)
+    if step.title then return step.title .. ": " .. (step.action or "") end
+    local name, action = P.Parts(step)
+    if step.kind == "objective" then return name .. ": " .. action end
+    local rec = ns.Data.Get(step.quest)
+    local who = step.point and step.point.name
+    local isObject = step.point and step.point.who == "object"
+    if step.kind == "pickup" then
+        if step.anywhere then
+            return "Accept: " .. name .. " (use " .. (rec and rec.startItemName or "the quest item") .. ")"
+        end
+        return "Accept: " .. name .. (who and ((isObject and " at " or " from ") .. who) or "")
+            .. P.UnlockNote(step)
+    end
+    return "Turn in: " .. name .. (who and ((isObject and " at " or " to ") .. who) or "")
+end
+
+-- How to reach a step from where you stand: the hops of the travel graph, each
+-- { kind = "walk"|"pass"|"flight"|"boat"|"zeppelin"|"tram"|"portal"|"hearth", node }.
+function P.Hops(step)
+    if not step or not step.point or step.anywhere then return {} end
+    local me = Geo.PlayerPoint()
+    if not me or not ns.Graph then return {} end
+    return ns.Graph.Path(me, step.point, ns.State.level, ns.Graph.HearthReady())
+end
+
+-- First step with a location, for the arrow.
+function P.NextLocated(plan)
+    if not plan then return nil end
+    for _, st in ipairs(plan.steps) do
+        if st.point and not st.anywhere then return st end
+    end
+    return nil
+end
+
+-- Has the head of the route been done?
+local function stepDone(step)
+    local S = ns.State
+    if step.kind == "train" then
+        if step.skill then return ns.Professions.StopDone(step) end
+        return (ns.char.trainedLevel or 0) >= S.level
+    end
+    if step.kind == "vendor" or step.kind == "shop" then return ns.Services.visitedMerchant end
+    if step.kind == "rest" then return false end
+    if step.kind == "explore" then
+        if ns.Explore.IsExplored(step.map, step.key) then return true end
+        return false
+    end
+    if step.kind == "legacy" then
+        local me = Geo.PlayerPoint()
+        return me ~= nil and Geo.Distance(me, step.point) <= 40
+    end
+    if step.kind == "grind" then return S.level >= (step.untilLevel or S.level + 1) end
+    if step.kind == "petgrind" then return ns.Pet.Behind() == nil end
+    if step.kind == "dungeon" then
+        local inside = IsInInstance and IsInInstance()
+        return inside and true or false
+    end
+    if step.kind == "pickup" then return S.active[step.quest] ~= nil or S.completed[step.quest] end
+    if step.kind == "turnin" then return S.completed[step.quest] == true end
+    local a = S.active[step.quest]
+    if S.completed[step.quest] then return true end
+    if not a then return false end
+    if a.complete then return true end
+    local rec = ns.Data.Get(step.quest)
+    local live = a.objectives[step.index]
+    if rec and live and #a.objectives == #rec.objectives then return live.finished end
+    return false
+end
+
+-- How the route's estimates compare with reality: actual / planned seconds for
+-- finished steps, as a running average per character.
+local function learnAccuracy(step)
+    if not step.eta or step.eta < 20 or not step.headSince then return end
+    local actual = GetTime() - step.headSince
+    if actual <= 0 or actual > step.eta * 4 + 600 then return end -- AFK, detours
+    local acc = ns.char.accuracy or { ratio = 1, n = 0 }
+    acc.n = math.min(acc.n + 1, 100)
+    acc.ratio = acc.ratio + (actual / step.eta - acc.ratio) / acc.n
+    ns.char.accuracy = acc
+end
+
+function P.Accuracy()
+    local acc = ns.char and ns.char.accuracy
+    if not acc or acc.n < 5 then return nil end
+    return acc.ratio, acc.n
+end
+
+-- Quests that go in whatever the travel and move to the front: class chains (with
+-- class chain focus on) and holiday quests (opted in, event on).
+function P.IsFocus(rec)
+    if not rec then return false end
+    local f = ns.char and ns.char.focus
+    if f and f.quest == rec.id then return true end
+    if rec.classQuest and ns.profile.classChainFocus then return true end
+    return ns.Holiday ~= nil and ns.Holiday.Wanted(rec.id)
+end
+
+-- Class chain focus: class quest steps move to the front in their own order.
+-- A class quest whose pickup waits on a non-class quest still in the route stays
+-- where it is, so every pickup still follows what it needs.
+function P.FocusClass(steps)
+    local S = ns.State
+    local isClass = {}
+    for _, st in ipairs(steps) do
+        local q = st.quest
+        if q and q > 0 and isClass[q] == nil then
+            local rec = ns.Data.Get(q)
+            isClass[q] = P.IsFocus(rec)
+        end
+    end
+    -- Drop quests that depend on something staying behind; repeat until stable.
+    local changed = true
+    while changed do
+        changed = false
+        for _, st in ipairs(steps) do
+            if isClass[st.quest] and st.after then
+                for pre in pairs(st.after) do
+                    if not isClass[pre] and not S.completed[pre] then
+                        isClass[st.quest] = false
+                        changed = true
+                    end
+                end
+            end
+        end
+    end
+    local front, rest = {}, {}
+    for _, st in ipairs(steps) do
+        if st.quest and isClass[st.quest] then front[#front + 1] = st else rest[#rest + 1] = st end
+    end
+    if #front == 0 then return false end
+    for i = 1, #steps do steps[i] = nil end
+    for _, st in ipairs(front) do steps[#steps + 1] = st end
+    for _, st in ipairs(rest) do steps[#steps + 1] = st end
+    return true
+end
+
+-- Timed quests: once a timer runs, nothing else matters as much. Steps of a timed
+-- quest in your log move to the front of the route. A quest known to be timed but
+-- not yet accepted keeps its steps together right after its pickup, so the timer
+-- starts only when you are ready to finish it. Moving a quest's later steps
+-- earlier keeps every pickup-before-turn-in rule intact.
+function P.GroupTimed(steps)
+    local S = ns.State
+    local changed = false
+    -- Active timers first, the one with least time left leading.
+    local running = {}
+    for _, st in ipairs(steps) do
+        local q = st.quest
+        if q and q > 0 and S.timers[q] and not running[q] then
+            running[q] = true
+            running[#running + 1] = q
+        end
+    end
+    table.sort(running, function(a, b) return (S.TimeLeft(a) or 0) < (S.TimeLeft(b) or 0) end)
+    if #running > 0 then
+        local front, rest = {}, {}
+        for _, q in ipairs(running) do
+            for _, st in ipairs(steps) do if st.quest == q then front[#front + 1] = st end end
+        end
+        for _, st in ipairs(steps) do
+            if not (st.quest and running[st.quest]) then rest[#rest + 1] = st end
+        end
+        for i = 1, #steps do steps[i] = nil end
+        for _, st in ipairs(front) do steps[#steps + 1] = st end
+        for _, st in ipairs(rest) do steps[#steps + 1] = st end
+        changed = true
+    end
+    -- Known timed quests not yet accepted: pull their steps up behind the pickup.
+    local i = 1
+    while i <= #steps do
+        local st = steps[i]
+        local q = st.quest
+        if st.kind == "pickup" and q and q > 0 and not S.active[q] and S.IsTimed(q) then
+            local block = {}
+            local j = i + 1
+            while j <= #steps do
+                if steps[j].quest == q then
+                    block[#block + 1] = table.remove(steps, j)
+                else
+                    j = j + 1
+                end
+            end
+            for k, b in ipairs(block) do table.insert(steps, i + k, b) end
+            if #block > 0 then changed = true end
+            i = i + #block + 1
+        else
+            i = i + 1
+        end
+    end
+    return changed
+end
+
+-- Steps for a quest you do not have, with no pickup ahead of them in the route,
+-- cannot be done: a turn-in or objective left behind when its pickup was dropped.
+-- Removes them and returns how many went, noting the last one for /ws diag.
+function P.DropOrphans(steps)
+    local S = ns.State
+    -- An empty log right after login may just not be loaded yet.
+    if (S.activeCount or 0) == 0 then return 0 end
+    local picked, dropped = {}, 0
+    local i = 1
+    while i <= #steps do
+        local st = steps[i]
+        local q = st.quest
+        if st.kind == "pickup" and q then
+            picked[q] = true
+            i = i + 1
+        elseif q and q > 0 and (st.kind == "turnin" or st.kind == "objective")
+                and not S.active[q] and not picked[q] and not S.completed[q] then
+            table.remove(steps, i)
+            dropped = dropped + 1
+            if ns.char then
+                local rec = ns.Data.Get(q)
+                ns.char.lastOrphan = { quest = q, name = rec and rec.name, kind = st.kind, at = time() }
+            end
+        else
+            i = i + 1
+        end
+    end
+    return dropped
+end
+
+function P.Advance()
+    local plan = P.plan
+    if not plan then return end
+    local moved = false
+    if P.DropOrphans(plan.steps) > 0 then
+        moved = true
+        ns.Fire("WS_REPLAN", "orphan")
+    end
+    while plan.steps[1] and stepDone(plan.steps[1]) do
+        learnAccuracy(plan.steps[1])
+        table.remove(plan.steps, 1)
+        moved = true
+    end
+    if plan.steps[1] and not plan.steps[1].headSince then plan.steps[1].headSince = GetTime() end
+    if moved then ns.Fire("WS_PLAN_UPDATED", plan) end
+    -- Last area uncovered: the rebuild ends exploration and says so.
+    if moved and plan.explore and not plan.steps[1] then ns.Fire("WS_REPLAN", "explored") end
+end
+
+-- Turn-in run: the fastest trip to hand in every completed quest in your log,
+-- using flights, rides and your Hearthstone. Ends by itself when nothing is left.
+function P.BuildTurnIn()
+    local S = ns.State
+    local level = S.level
+    local from = Geo.PlayerPoint()
+    P.from = from
+    local route = {}
+    local xp = 0
+    for id, info in pairs(S.active) do
+        if info.complete then
+            local rec = ns.Data.Get(id)
+            local finish = rec and (rec.finish or rec.start)
+            if finish then
+                route = tryInsert(route, { { quest = id, kind = "turnin", point = finish, work = 5 } }, from, level)
+                xp = xp + Sc.XP(rec, level)
+            end
+        end
+        U.Yield()
+    end
+    route = relocate(route, from, level, 999)
+    local quests = {}
+    for _, st in ipairs(route) do quests[st.quest] = true end
+    return { steps = route, quests = quests, seconds = routeTime(route, from, level), xp = xp, level = level,
+             candidates = #route, builtAt = time(), turnIn = true }
+end
+
+-- Zone cleanup: every quest left in the zone that you can do, in one route.
+-- No time limit and no XP ranking; the log limit still applies, and whatever does
+-- not fit comes in after you hand some in. Follow-ups whose earlier quests are in
+-- the route join it in order, and quests that need earlier quests from elsewhere
+-- bring that chain along.
+function P.BuildCleanup()
+    local S, F, Cl = ns.State, ns.Filter, ns.Cleanup
+    local level = S.level
+    local from = Geo.PlayerPoint()
+    P.from = from
+    local cap = S.logCap or ns.profile.maxQuestLog
+    local area = Cl.Area()
+    wipe(F.assumeDone)
+    local scan = Cl.Scan(area, level)
+
+    local route, chosen, xp, deferred = {}, {}, 0, 0
+    local function afterFor(rec)
+        local after
+        for _, list in ipairs({ rec.preSingle or {}, rec.preGroup or {} }) do
+            for _, pre in ipairs(list) do
+                pre = math.abs(pre)
+                if F.assumeDone[pre] and not S.completed[pre] then
+                    after = after or {}
+                    after[pre] = true
+                end
+            end
+        end
+        return after
+    end
+    -- Put one quest's stops in the route; false when the log would overflow.
+    local function place(id, extraAfter, unlocks)
+        if chosen[id] then return true end
+        local rec = ns.Data.Get(id)
+        if not rec then return false end
+        local stops = makeStops(rec, level)
+        if #stops == 0 then return false end
+        if stops[1].kind == "pickup" then
+            local after = afterFor(rec)
+            if extraAfter then after = after or {}; after[extraAfter] = true end
+            stops[1].after = after
+            stops[1].unlocks = unlocks
+        end
+        local r = tryInsert(route, stops, from, level)
+        if not logFits(r, cap) then deferred = deferred + 1 return false end
+        route = r
+        chosen[id] = true
+        F.assumeDone[id] = true
+        xp = xp + Sc.XP(rec, level)
+        return true
+    end
+
+    F.cleanup = Cl.Flags()
+    -- Keep the order of the last cleanup route for quests still in it, so the
+    -- route does not reshuffle every time it updates.
+    local old = not P.fresh and P.plan and P.plan.cleanup and P.plan.cleanup.area == area and P.plan.steps
+    P.fresh = nil
+    if old and #old > 0 then
+        local doableSet = {}
+        for _, id in ipairs(scan.doable) do doableSet[id] = true end
+        local stopsOf = {}
+        for _, st in ipairs(old) do
+            local q = st.quest
+            if q and q > 0 and doableSet[q] and not stopsOf[q] then
+                local rec = ns.Data.Get(q)
+                stopsOf[q] = rec and makeStops(rec, level) or {}
+            end
+        end
+        local placed, kept = {}, {}
+        for _, st in ipairs(old) do
+            local list = st.quest and stopsOf[st.quest]
+            if list then
+                for _, ns_ in ipairs(list) do
+                    if not placed[ns_] and ns_.kind == st.kind and (ns_.kind ~= "objective" or ns_.index == st.index) then
+                        placed[ns_] = true
+                        kept[#kept + 1] = ns_
+                        break
+                    end
+                end
+            end
+        end
+        local whole = {}
+        for q, list in pairs(stopsOf) do
+            local all = #list > 0
+            for _, s in ipairs(list) do if not placed[s] then all = false end end
+            whole[q] = all
+        end
+        for _, s in ipairs(kept) do
+            if whole[s.quest] then route[#route + 1] = s end
+        end
+        if logFits(route, cap) then
+            for q, ok in pairs(whole) do
+                if ok then
+                    chosen[q] = true
+                    F.assumeDone[q] = true
+                    xp = xp + Sc.XP(ns.Data.Get(q), level)
+                end
+            end
+        else
+            route = {}
+        end
+    end
+    -- Active quests in the zone first, then the rest nearest-first by insertion cost.
+    table.sort(scan.doable, function(a, b) return (S.active[a] and 1 or 0) > (S.active[b] and 1 or 0) end)
+    for _, id in ipairs(scan.doable) do
+        U.Try(place, id)
+        U.Yield()
+    end
+    -- Chains: earlier quests first. Members already placed only add their order.
+    for _, c in ipairs(scan.chained) do
+        local prev
+        local name = ns.Data.Get(c.id) and ns.Data.Get(c.id).name
+        local okAll = true
+        for k, q in ipairs(c.chain) do
+            local okP, placed = U.Try(place, q, prev, name)
+            if not (okP and placed) then okAll = false break end
+            -- A dungeon quest in the chain: what follows waits until it is done.
+            local qrec = ns.Data.Get(q)
+            if qrec and qrec.dungeon then okAll = false break end
+            local first = route
+            for _, st in ipairs(first) do
+                if st.quest == q and st.kind == "pickup" and not st.chainPos then
+                    st.chainPos, st.chainLen = k, #c.chain + 1
+                end
+            end
+            prev = q
+        end
+        if okAll then U.Try(place, c.id, prev) end
+        U.Yield()
+    end
+    F.cleanup = nil
+    route = relocate(route, from, level, cap)
+
+    local quests = {}
+    for id in pairs(chosen) do quests[id] = true end
+    local plan = { steps = route, quests = quests, seconds = routeTime(route, from, level), xp = xp, level = level,
+                   candidates = #scan.doable + #scan.chained, builtAt = time(), cleanup = scan, deferred = deferred }
+    if P.GroupTimed(plan.steps) then plan.seconds = routeTime(plan.steps, from, level) end
+    P.DropOrphans(plan.steps)
+    plan.questSteps = #plan.steps
+    return plan
+end
+
+-- Order stops in one zone as a short open walk: nearest first from where you stand
+-- (or the best starting end when you are elsewhere), then 2-opt to undo crossings.
+function P.OrderOpenPath(stops, from)
+    local n = #stops
+    if n < 2 then return stops end
+    local function d(a, b) return Geo.Distance(a, b) end
+    local here = from and stops[1].point and from.c == stops[1].point.c and from or nil
+    local function nn(startIdx)
+        local used, order, cur = {}, {}, here
+        if not cur then used[startIdx] = true order[1] = startIdx cur = stops[startIdx].point end
+        while #order < n do
+            local best, bd
+            for i = 1, n do
+                if not used[i] then
+                    local dd = d(cur, stops[i].point)
+                    if not bd or dd < bd then best, bd = i, dd end
+                end
+            end
+            used[best] = true
+            order[#order + 1] = best
+            cur = stops[best].point
+        end
+        return order
+    end
+    local function length(order)
+        local total = here and d(here, stops[order[1]].point) or 0
+        for i = 2, #order do total = total + d(stops[order[i - 1]].point, stops[order[i]].point) end
+        return total
+    end
+    local order
+    if here then
+        order = nn()
+    else
+        local bestLen
+        for s = 1, n do
+            local o = nn(s)
+            local l = length(o)
+            if not bestLen or l < bestLen then order, bestLen = o, l end
+        end
+    end
+    -- 2-opt on the open path (the start stays fixed when you are in the zone).
+    local improved, guard = true, 0
+    while improved and guard < 50 do
+        improved, guard = false, guard + 1
+        for i = 1, n - 1 do
+            for k = i + 1, n do
+                local cand = {}
+                for j = 1, i - 1 do cand[#cand + 1] = order[j] end
+                for j = k, i, -1 do cand[#cand + 1] = order[j] end
+                for j = k + 1, n do cand[#cand + 1] = order[j] end
+                if length(cand) + 0.01 < length(order) then order, improved = cand, true end
+            end
+        end
+    end
+    local out = {}
+    for i, idx in ipairs(order) do out[i] = stops[idx] end
+    return out
+end
+
+-- Zone exploration: every area of the zone you have not uncovered, in the order
+-- that walks them fastest from where you stand.
+function P.BuildExplore()
+    local Ex = ns.Explore
+    local level = ns.State.level
+    local from = Geo.PlayerPoint()
+    P.from = from
+    P.fresh = nil
+    local map = Ex.Zone()
+    local missing, total = Ex.Missing(map)
+    local warn = Ex.DangerText(map, level)
+    local route = {}
+    for i, a in ipairs(missing) do
+        local p = Geo.FromUiMap(map, a.x * 100, a.y * 100)
+        if p then
+            p.area = Geo.AreaForUiMap(map)
+            local stop = { quest = -100 - i, kind = "explore", point = p, work = 5, key = a.key, map = map,
+                           title = "Explore " .. Ex.Name(map),
+                           action = a.name and ("Discover " .. a.name) or "Uncover this part of the map",
+                           areaName = a.name, warn = warn }
+            route[#route + 1] = stop
+        end
+        U.Yield()
+    end
+    route = P.OrderOpenPath(route, from)
+    return { steps = route, quests = {}, seconds = routeTime(route, from, level), xp = 0, level = level,
+             candidates = #route, builtAt = time(), questSteps = #route,
+             explore = { map = map, total = total, left = #missing, warn = warn } }
+end
+
+-- Zones you pass through from a to b: walking across a border or taking a boat
+-- enters a zone; a flight only counts where it lands. nil when there is no known
+-- way at all (another continent the travel data does not connect).
+function P.ZonesAway(a, b, level)
+    if not a or not b then return nil end
+    if a.map and a.map == b.map then return 0 end
+    local G = ns.Graph
+    local cost, last = G.Cost(a, b, level, false)
+    if not last then
+        -- No graph route: a straight walk on the same continent, or no known way.
+        if a.c ~= b.c or cost >= (ns.profile.continentPenalty or 300) + 240 then return nil end
+        return (a.map and b.map and a.map ~= b.map) and 1 or 0
+    end
+    local seen, n = { [a.map or 0] = true }, 0
+    local function enter(z)
+        if z and not seen[z] then seen[z] = true; n = n + 1 end
+    end
+    for _, hop in ipairs(G.Path(a, b, level, false)) do
+        local node = hop.node
+        if node then
+            if hop.kind == "flight" then
+                enter(node.outZ[1])          -- flown over: only where it lands
+            else
+                for _, z in ipairs(node.outZ) do enter(z) end
+            end
+        end
+    end
+    enter(b.map)
+    return n
+end
+
+-- Hardcore: whether a candidate's first stop is too many zones away to be worth
+-- the trip. Quests in your log and focus quests (class chains, the chosen quest)
+-- never are.
+function P.TooFar(c, from, level)
+    if ns.GetMode() ~= "hardcore" then return false end
+    local limit = ns.profile.hardcoreMaxZones or 0
+    if limit <= 0 or not from or not c or c.active then return false end
+    if c.rec and (P.IsFocus(c.rec) or (ns.char.focus and ns.char.focus.area)) then return false end
+    local first = c.stops and c.stops[1]
+    local point = first and first.point
+    if not point then return false end
+    local zones = P.ZonesAway(from, point, level)
+    return zones == nil or zones > limit
+end
+
+function P.StartTurnIn()
+    P.turnIn = true
+    P.Replan()
+end
+
+function P.StopTurnIn()
+    P.turnIn = false
+    P.Replan()
+end
+
+function P.Replan(sync, keep)
+    if not ns.Data.indexed then P.pending = true return end
+    local opts = { keep = keep }
+    if sync then
+        local okBuild, result = U.Try(function() return U.RunSync(function() return P.Build(opts) end) end)
+        if not okBuild then
+            ns.ReportError("planning", result)
+            result = { steps = {}, quests = {}, seconds = 0, xp = 0, level = ns.State.level, candidates = 0,
+                       builtAt = time(), failed = tostring(result) }
+        end
+        P.plan = result
+        ns.Fire("WS_PLAN_UPDATED", P.plan)
+        return
+    end
+    if U.IsRunning("plan") then
+        P.pending = true
+        P.pendingKeep = (P.pendingKeep == nil) and keep or (P.pendingKeep and keep)
+        return
+    end
+    -- The coroutine runner catches errors itself (a pcall here would stop it from
+    -- yielding); on failure the route shows the error instead of "no quests".
+    local function failed(err)
+        P.plan = { steps = {}, quests = {}, seconds = 0, xp = 0, level = ns.State.level, candidates = 0,
+                   builtAt = time(), failed = tostring(err) }
+        ns.Fire("WS_PLAN_UPDATED", P.plan)
+        if P.pending then
+            P.pending = false
+            P.Replan(false, false)
+        end
+    end
+    U.RunAsync("plan", function() return P.Build(opts) end, function(plan)
+        P.plan = plan
+        if plan.steps[1] then plan.steps[1].headSince = plan.steps[1].headSince or GetTime() end
+        if plan.focusEmpty and ns.char.focus then
+            ns.Print(string.format("Nothing left to do in %s at your level. Back to normal planning.",
+                tostring(ns.char.focus.name or ns.Geo.AreaName(ns.char.focus.area) or "the focus zone")))
+            ns.char.focus = nil
+            P.Replan()
+            return
+        end
+        if plan.explore and plan.explore.total > 0 and plan.explore.left == 0 then
+            ns.Print(ns.Explore.Name(plan.explore.map) .. " is fully explored.")
+            ns.char.explore = nil
+            P.Replan()
+            return
+        end
+        if plan.cleanup and plan.cleanup.total > 0 and plan.cleanup.done >= plan.cleanup.total then
+            ns.Print(ns.Cleanup.Name(plan.cleanup.area) .. " is complete: every quest there is done.")
+            ns.char.cleanup = nil
+            P.Replan()
+            return
+        end
+        if plan.turnIn and #plan.steps == 0 then
+            P.turnIn = false
+            ns.Print("Turn-in run finished.")
+            P.Replan()
+            return
+        end
+        ns.Fire("WS_PLAN_UPDATED", plan)
+        if P.pending then
+            local k = P.pendingKeep
+            P.pending, P.pendingKeep = false, nil
+            P.Replan(false, k)
+        end
+    end, 5, failed)
+end
+
+-- Coalesce bursts of events into one replan. Settings, skips and manual requests
+-- rebuild from scratch; everything else keeps the current order.
+local FULL = { setting = true, mode = true, skip = true, unskip = true, manual = true }
+local scheduled, fullWanted = false, false
+ns.On("WS_REPLAN", function(reason, questId)
+    -- Accepting a quest the route already planned needs no replan: the step just advances.
+    if reason == "accepted" and P.plan and P.plan.quests[questId] then return end
+    if FULL[reason] then fullWanted = true end
+    if scheduled then return end
+    scheduled = true
+    C_Timer.After(0.75, function()
+        scheduled = false
+        local keep = not fullWanted
+        fullWanted = false
+        P.Replan(false, keep)
+    end)
+end)
+
+ns.On("WS_PROGRESS", function() P.Advance() end)
+ns.On("ZONE_CHANGED_NEW_AREA", function() ns.Fire("WS_REPLAN", "zone") end)
+
+ns.On("WS_READY", function()
+    ns.Geo.Init()
+    ns.Data.Init()
+    U.RunAsync("index", ns.Data.BuildIndexAsync, function()
+        ns.Print("Quest index ready. Planning route.")
+        P.Replan()
+        -- NPCs next: danger, grind spots and service stops get better once it is done.
+        U.RunAsync("npcs", ns.NpcIndex.BuildAsync, function() P.Replan(false, true) end, 4)
+    end, 6)
+end)
+
+ns.loaded.Planner = true

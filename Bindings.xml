@@ -1,0 +1,10 @@
+<Bindings>
+	<Binding name="CLICK WaystrideItemButton:LeftButton" header="WAYSTRIDE" category="ADDONS">
+	</Binding>
+	<Binding name="WAYSTRIDE_TOGGLE" category="ADDONS">
+		if WaystrideToggle then WaystrideToggle() end
+	</Binding>
+	<Binding name="WAYSTRIDE_PAUSE" category="ADDONS">
+		if WaystridePauseToggle then WaystridePauseToggle() end
+	</Binding>
+</Bindings>

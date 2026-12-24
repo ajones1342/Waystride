@@ -1,0 +1,1954 @@
+-- Offline tests: stub the WoW client and QuestieDB, load the addon, check the
+-- filter, mode rules, scoring and planner. Run with: lua5.1 tests/run.lua
+
+package.path = "./?.lua;" .. package.path
+
+-- WoW API stubs ---------------------------------------------------------------
+local noop = function() end
+local frameMeta
+frameMeta = { __index = function(t, k)
+    if k == "CreateTexture" or k == "CreateFontString" or k == "GetHighlightTexture" then
+        return function() return setmetatable({}, frameMeta) end
+    end
+    if k == "GetStringHeight" or k == "GetWidth" or k == "GetHeight" then
+        return function() return 12 end
+    end
+    return function(self) return nil end
+end }
+function CreateFrame() return setmetatable({}, frameMeta) end
+UIParent = CreateFrame()
+GameTooltip = CreateFrame()
+SlashCmdList = {}
+UISpecialFrames = {}
+tinsert = table.insert
+function wipe(t) for k in pairs(t) do t[k] = nil end return t end
+function strsplit(sep, s)
+    local out = {}
+    for part in string.gmatch(s, "([^" .. sep .. "]+)") do out[#out + 1] = part end
+    return unpack(out)
+end
+function GetTime() return os.clock() end
+time = os.time
+C_Timer = { After = function(_, fn) fn() end }
+function InCombatLockdown() return false end
+function UnitGUID() return nil end
+function UnitName() return nil end
+function UnitHealth() return 100 end
+function UnitHealthMax() return 100 end
+function UnitPower() return 100 end
+function UnitPowerMax() return 100 end
+function GetXPExhaustion() return nil end
+function IsInInstance() return false end
+function IsInGroup() return false end
+function GetTime() return os.clock() end
+function IsShiftKeyDown() return false end
+
+function CreateVector2D(x, y)
+    return { x = x, y = y, GetXY = function(self) return self.x, self.y end }
+end
+
+-- Every uiMap is a 1000x1000 yard square laid side by side on continent 1.
+C_Map = {
+    GetWorldPosFromMapPos = function(uiMap, v)
+        return 1, CreateVector2D(uiMap * 1000 + v.x * 1000, v.y * 1000)
+    end,
+    GetBestMapForUnit = function() return 1411 end,
+    GetPlayerMapPosition = function() return CreateVector2D(0.50, 0.52) end,
+    GetMapInfo = function(id) return { name = "Map " .. id, mapID = id } end,
+}
+
+local player = { level = 10, raceId = 8, classId = 3, faction = "Horde" }
+local log = {}           -- questId -> { complete, objectives }
+local completed = {}
+
+function UnitRace() return "Troll", "Troll", player.raceId end
+function UnitClass() if player.classId == 1 then return "Warrior", "WARRIOR", 1 end return "Hunter", "HUNTER", player.classId end
+function UnitFactionGroup() return player.faction end
+function UnitLevel(u) if u == "pet" then return player.petLevel or player.level end return player.level end
+function UnitXP() return 0 end
+function UnitXPMax() return 1000 end
+function GetMaxPlayerLevel() return 60 end
+
+C_QuestLog = {
+    GetAllCompletedQuestIDs = function()
+        local ids = {}
+        for id in pairs(completed) do ids[#ids + 1] = id end
+        return ids
+    end,
+    GetNumQuestLogEntries = function()
+        local n = 0
+        for _ in pairs(log) do n = n + 1 end
+        return n
+    end,
+    GetInfo = function(i)
+        local k = 0
+        for id, q in pairs(log) do
+            k = k + 1
+            if k == i then return { questID = id, title = q.title or ("Q" .. id), level = q.level } end
+        end
+    end,
+    GetQuestObjectives = function(id) return log[id] and log[id].objectives or {} end,
+    IsComplete = function(id) return log[id] and log[id].complete end,
+    GetMaxNumQuestsCanAccept = function() return 20 end,
+}
+
+-- QuestieDB stub ------------------------------------------------------------------
+-- Zone 14 (Durotar) <-> uiMap 1411.
+local quests = {
+    [1] = { name = "Boar Trouble", questLevel = 8, requiredLevel = 6, startedBy = { { 100 } }, finishedBy = { { 100 } },
+            objectives = { { { 200, "Boar" } } }, objectivesText = { "Kill 6 Boars." }, childQuests = { 3 } },
+    [2] = { name = "Elite Brute", questLevel = 10, requiredLevel = 8, startedBy = { { 101 } }, finishedBy = { { 101 } },
+            objectives = { { { 201, "Brute" } } }, objectivesText = { "Kill 1 Brute." } },
+    [3] = { name = "Boar Trouble II", questLevel = 9, requiredLevel = 7, startedBy = { { 100 } }, finishedBy = { { 100 } },
+            preQuestSingle = { 1 }, objectives = { { { 200, "Boar" } } }, objectivesText = { "Kill 10 Boars." } },
+    [4] = { name = "Alliance Only", questLevel = 10, requiredLevel = 5, requiredRaces = 1, startedBy = { { 100 } }, finishedBy = { { 100 } } },
+    [5] = { name = "Grey Errand", questLevel = 3, requiredLevel = 1, startedBy = { { 100 } }, finishedBy = { { 100 } } },
+    [6] = { name = "Taming the Beast", questLevel = 10, requiredLevel = 10, requiredClasses = 4, startedBy = { { 102 } }, finishedBy = { { 102 } },
+            objectives = { { { 200, "Boar" } } }, objectivesText = { "Tame a boar." } },
+    [7] = { name = "Over Your Head", questLevel = 12, requiredLevel = 9, startedBy = { { 100 } }, finishedBy = { { 100 } },
+            objectives = { { { 203, "Scorpid" } } }, objectivesText = { "Kill 8 Scorpids." } },
+    [9] = { name = "A Strange Note", questLevel = 9, requiredLevel = 5, startedBy = { nil, nil, { 901 } }, finishedBy = { { 100 } },
+            objectivesText = { "Bring the note to Gornek." } },
+    [10] = { name = "Word to Mulgore", questLevel = 10, requiredLevel = 8, startedBy = { { 100 } }, finishedBy = { { 104 } },
+            preQuestSingle = { 1 }, objectivesText = { "Speak with Hamuul." } },
+    [11] = { name = "Plainstrider Hunt", questLevel = 10, requiredLevel = 8, startedBy = { { 104 } }, finishedBy = { { 104 } },
+            objectives = { { { 204, "Plainstrider" } } }, objectivesText = { "Kill 8 Plainstriders." } },
+    [12] = { name = "Deep in the Cave", questLevel = 11, requiredLevel = 8, startedBy = { { 101 } }, finishedBy = { { 101 } },
+            zoneOrSort = 718, objectives = { { { 201, "Brute" } } }, objectivesText = { "Kill 1 Brute." } },
+    [13] = { name = "Escort the Peon", questLevel = 9, requiredLevel = 7, startedBy = { { 100 } }, finishedBy = { { 100 } },
+            triggerEnd = { "Escort the peon to safety", { [14] = { { 55, 50 } } } }, objectivesText = { "Escort the peon." } },
+    [14] = { name = "Battle for the Gulch", questLevel = 10, requiredLevel = 8, startedBy = { { 305 } }, finishedBy = { { 305 } },
+            objectivesText = { "Win a battle." } },
+    [8] = { name = "Tusks", questLevel = 9, requiredLevel = 7, startedBy = { { 100 } }, finishedBy = { { 100 } },
+            objectives = { nil, nil, { { 900, "Tusk" } } }, objectivesText = { "Collect 5 Tusks." } },
+    [40] = { name = "Old Errand", questLevel = 3, requiredLevel = 1, startedBy = { { 100 } }, finishedBy = { { 100 } },
+            objectivesText = { "Speak with Gornek." } },
+    [41] = { name = "The Follow Up", questLevel = 10, requiredLevel = 8, startedBy = { { 100 } }, finishedBy = { { 100 } },
+            preQuestSingle = { 40 }, objectives = { { { 200, "Boar" } } }, objectivesText = { "Kill 5 Boars." } },
+    [42] = { name = "Wrong Door", questLevel = 3, requiredLevel = 1, requiredRaces = 1, startedBy = { { 100 } }, finishedBy = { { 100 } } },
+    [43] = { name = "Locked Away", questLevel = 10, requiredLevel = 8, startedBy = { { 100 } }, finishedBy = { { 100 } },
+            preQuestSingle = { 42 }, objectivesText = { "Talk." } },
+}
+local npcs = {
+    [100] = { friendlyToFaction = "H", zoneID = 14, name = "Gornek", spawns = { [14] = { { 52, 52 } } }, rank = 0, maxLevel = 12 },
+    [101] = { spawns = { [14] = { { 20, 80 } } }, rank = 0, maxLevel = 12 },
+    [102] = { spawns = { [14] = { { 48, 50 } } }, rank = 0, maxLevel = 12 },
+    [104] = { friendlyToFaction = "H", zoneID = 14, name = "Hamuul", spawns = { [215] = { { 40, 40 } } }, rank = 0, maxLevel = 12 },
+    [204] = { spawns = { [215] = { { 45, 45 } } }, rank = 0, maxLevel = 9 },
+    [310] = { name = "Krunn", subName = "Mining Trainer", friendlyToFaction = "H", npcFlags = 16, zoneID = 14, spawns = { [14] = { { 53, 50 } } }, rank = 0, maxLevel = 30 },
+    [311] = { name = "Rawrk", subName = "First Aid Trainer", friendlyToFaction = "H", npcFlags = 16, zoneID = 14, spawns = { [14] = { { 54, 42 } } }, rank = 0, maxLevel = 30 },
+    [312] = { name = "Zargh", subName = "Food & Drink", friendlyToFaction = "H", npcFlags = 4, zoneID = 14, spawns = { [14] = { { 51, 44 } } }, rank = 0, maxLevel = 30 },
+    [313] = { name = "Yelmak", subName = "Expert Alchemist", friendlyToFaction = "H", npcFlags = 16, zoneID = 14, spawns = { [14] = { { 55, 45 } } }, rank = 0, maxLevel = 30 },
+    [314] = { name = "Miao'zan", subName = "Journeyman Alchemist", friendlyToFaction = "H", npcFlags = 16, zoneID = 14, spawns = { [14] = { { 56, 44 } } }, rank = 0, maxLevel = 30 },
+    [305] = { name = "Warsong Recruiter", friendlyToFaction = "H", zoneID = 3277, spawns = { [3277] = { { 50, 50 } } }, rank = 0, maxLevel = 30 },
+    [300] = { name = "Grumbo", spawns = { [14] = { { 51, 53 } } }, rank = 0, maxLevel = 30, minLevel = 30, friendlyToFaction = "AH", npcFlags = 4 + 16384, zoneID = 14 },
+    [301] = { name = "Innkeeper Grosk", spawns = { [14] = { { 52, 41 } } }, rank = 0, maxLevel = 30, minLevel = 30, friendlyToFaction = "H", npcFlags = 128, zoneID = 14 },
+    [302] = { name = "Dustwind Harpy", spawns = { [14] = { { 60, 60 }, { 61, 60 }, { 60, 61 }, { 62, 61 }, { 61, 62 }, { 63, 60 }, { 62, 63 } } },
+              rank = 0, minLevel = 8, maxLevel = 9, zoneID = 14 },
+    [303] = { name = "Elite Ogre", spawns = { [14] = { { 56, 55 } } }, rank = 1, minLevel = 12, maxLevel = 12, zoneID = 14 },
+    [200] = { zoneID = 14, minLevel = 7, spawns = { [14] = { { 56, 56 }, { 57, 55 }, { 58, 57 } } }, rank = 0, maxLevel = 8 },
+    [201] = { spawns = { [14] = { { 22, 82 } } }, rank = 1, maxLevel = 11 },
+    [202] = { name = "Bristleback", spawns = { [14] = { { 60, 40 } } }, rank = 0, maxLevel = 9 },
+    [203] = { spawns = { [14] = { { 70, 70 } } }, rank = 0, maxLevel = 13 },
+}
+local items = { [900] = { name = "Tusk", npcDrops = { 202 } }, [901] = { name = "Strange Note" },
+                [16072] = { name = "Expert Cookbook", vendors = { 100 } } }
+local bags = {}
+C_Item = { GetItemCount = function(id) return bags[id] or 0 end }
+Enum = { FlightPathState = { Current = 0, Reachable = 1, Unreachable = 2 } }
+local xp = { [10] = { 10, 900 }, [11] = { 10, 950 }, [1] = { 8, 600 }, [2] = { 10, 900 }, [3] = { 9, 700 }, [5] = { 3, 100 }, [6] = { 10, 800 }, [7] = { 12, 1100 }, [8] = { 9, 650 } }
+
+local function entity(rows)
+    local e = {}
+    setmetatable(e, { __index = function(_, field)
+        return function(id)
+            local r = rows[id]
+            if not r then return nil end
+            local v = r[field]
+            if v == nil and (field == "startedBy" or field == "finishedBy" or field == "objectives") then return {} end
+            if v == nil and (field == "requiredLevel" or field == "questLevel" or field == "requiredRaces"
+                or field == "requiredClasses" or field == "requiredMaxLevel" or field == "rank" or field == "minLevel"
+                or field == "maxLevel" or field == "nextQuestInChain" or field == "parentQuest"
+                or field == "breadcrumbForQuestId" or field == "requiredSpell" or field == "sourceItemId") then return 0 end
+            return v
+        end
+    end })
+    e.GetAll = function(id, keys)
+        if not rows[id] then return nil end
+        local out = { n = #keys }
+        for i, k in ipairs(keys) do out[i] = e[k](id) end
+        return out
+    end
+    e.GetAllIds = function()
+        local ids = {}
+        for id in pairs(rows) do ids[#ids + 1] = id end
+        table.sort(ids)
+        return ids
+    end
+    return e
+end
+
+local Lib = {
+    Quest = entity(quests), Npc = entity(npcs), Item = entity(items),
+    Object = entity({ [500] = { name = "Herb Pile", spawns = { [14] = { { 51, 50 }, { 80, 80 } } } } }),
+    Enum = { raceMaskById = { [1] = 1, [2] = 2, [8] = 128, [96] = 8589934592 },
+             classKeys = { HUNTER = 4, ALL_CLASSES = 1503 },
+             npcFlags = { VENDOR = 4, FLIGHT_MASTER = 8, TRAINER = 16, INNKEEPER = 128, REPAIR = 16384 } },
+    Support = { Get = function(name)
+        if name == "ZoneDB" then
+            return { private = { areaIdToUiMapId = "return { [14] = 1411, [215] = 1412, [3277] = 1460 }", uiMapIdToAreaId = "return { [1411] = 14, [1412] = 215 }",
+                                 dungeons = { [718] = {} } } }
+        elseif name == "QuestXP" then
+            return { db = xp }
+        end
+    end },
+}
+function GetLibQuestieDB() return Lib end
+
+-- Load the addon ------------------------------------------------------------------
+local ns = {}
+local files = { "Core", "Util", "Geo", "Data/TravelData", "Data/Holidays", "Data/Explore", "State", "Harvester", "Data", "NpcIndex", "Holiday", "Filter", "Score", "Danger", "Defer", "Group", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Gather", "OnTheWay", "Pet", "Cleanup", "Explore", "Focus", "Planner", "Travel", "SPF", "Navigation", "UI", "KillsPanel", "AutoQuest", "Offered", "ItemButton", "MapPins", "Panels", "Share", "Addons", "Settings", "Commands" }
+for _, f in ipairs(files) do
+    local chunk = assert(loadfile(f .. ".lua"))
+    chunk("Waystride", ns)
+end
+
+ns.Fire("ADDON_LOADED", "Waystride")
+-- Init without the async index; build it synchronously for tests.
+ns.Geo.Init()
+ns.Data.Init()
+ns.State.RefreshAll()
+ns.Util.RunSync(ns.Data.BuildIndexAsync)
+
+-- Assertions ----------------------------------------------------------------------
+local failures, passes = 0, 0
+local function check(cond, msg)
+    if cond then passes = passes + 1 else failures = failures + 1; print("FAIL: " .. msg) end
+end
+
+local function candidateIds(level)
+    local set = {}
+    for _, rec in ipairs(ns.Util.RunSync(function() return ns.Filter.Candidates(level) end)) do set[rec.id] = true end
+    return set
+end
+
+local function refresh()
+    ns.State.RefreshAll()
+    ns.Data.Invalidate()
+end
+
+-- Normal mode
+local c = candidateIds(10)
+check(c[1], "normal: quest 1 available")
+check(c[2], "normal: elite quest allowed by default")
+check(not c[3], "normal: quest 3 blocked by prerequisite")
+check(not c[4], "normal: alliance-only quest excluded for troll")
+check(not c[5], "normal: grey quest excluded")
+check(c[6], "normal: hunter class quest included")
+check(c[7], "normal: level 12 quest allowed (2 above)")
+check(ns.Data.Get(6).classQuest, "quest 6 detected as class quest")
+check(ns.Data.Get(2).elite, "quest 2 detected as elite")
+
+-- Skyborne mask above 32 bits
+check(ns.Util.MaskHas(8589934592 + 128, 8589934592), "mask test handles bit 33")
+check(not ns.Util.MaskHas(128, 8589934592), "mask test rejects missing bit 33")
+
+-- Scoring
+local x1 = ns.Score.XP(ns.Data.Get(1), 10)
+check(x1 == 600, "quest 1 (2 levels below) keeps full XP, got " .. tostring(x1))
+check(ns.Score.AdjustXP(1000, 3, 10) == 600, "7 levels below gives 60%")
+check(ns.Score.AdjustXP(1000, 1, 20) == 500, "floor of 50% on Forever")
+check(ns.Score.ChainValue(ns.Data.Get(1), 10) > 0, "quest 1 gets chain value from quest 3")
+check(ns.Data.Get(1).objectives[1].need == 6, "objective count parsed from text")
+
+-- Hardcore mode
+ns.SetMode("hardcore")
+c = candidateIds(10)
+check(c[1], "hardcore: quest 1 (level 8, lead 2) allowed")
+check(not c[2], "hardcore: elite quest excluded")
+check(not c[6], "hardcore: level 10 quest excluded at level 10")
+check(not c[7], "hardcore: level 12 quest excluded")
+
+-- Hardcore below the free level: the lead is skipped, elites still excluded
+player.level = 6
+refresh()
+check(ns.Filter.ModeCheck({ level = 6, objectives = {} }, 6), "hardcore level 6: same-level quest allowed")
+check(ns.Filter.ModeCheck({ level = 8, objectives = { { mobLevel = 7 } } }, 6), "hardcore level 6: quest 2 above allowed")
+check(not ns.Filter.ModeCheck({ level = 9, objectives = {} }, 6), "hardcore level 6: quest 3 above still blocked")
+check(not ns.Filter.ModeCheck({ level = 5, elite = true, objectives = {} }, 6), "hardcore level 6: elite still blocked")
+check(not ns.Filter.ModeCheck({ level = 7, objectives = {} }, 7), "hardcore level 7: lead applies again")
+ns.profile.hardcoreFreeLevel = 0
+check(not ns.Filter.ModeCheck({ level = 6, objectives = {} }, 6), "hcfree 0 restores the lead at level 6")
+ns.profile.hardcoreFreeLevel = 6
+player.level = 10
+refresh()
+
+-- Quest in the log that is unsafe in hardcore is dropped
+log[8] = { level = 9, complete = false, objectives = { { finished = false, numFulfilled = 2, numRequired = 5, type = "item", text = "Tusk: 2/5" } } }
+refresh()
+c = candidateIds(10)
+check(not c[8], "hardcore: unsafe quest in log is excluded")
+
+-- Planner in normal mode
+ns.SetMode("normal")
+refresh()
+local plan = ns.Util.RunSync(ns.Planner.Build)
+check(#plan.steps > 0, "normal: plan has steps")
+local seen, order = {}, {}
+for i, s in ipairs(plan.steps) do
+    seen[s.quest] = seen[s.quest] or {}
+    seen[s.quest][s.kind] = i
+end
+for q, kinds in pairs(seen) do
+    if kinds.pickup and kinds.turnin then check(kinds.pickup < kinds.turnin, "pickup before turn-in for quest " .. q) end
+    if kinds.objective and kinds.turnin then check(kinds.objective < kinds.turnin, "objective before turn-in for quest " .. q) end
+    if kinds.pickup and kinds.objective then check(kinds.pickup < kinds.objective, "pickup before objective for quest " .. q) end
+end
+check(seen[3] and seen[1] and seen[3].pickup > seen[1].turnin, "follow-up quest 3 is unlocked and picked up after quest 1 is turned in")
+check(seen[8] and not seen[8].pickup and seen[8].turnin, "active quest 8 has no pickup but has a turn-in")
+check(plan.seconds <= ns.profile.horizonMinutes * 60 + 3600, "plan duration sane: " .. plan.seconds)
+local remaining = nil
+for _, s in ipairs(plan.steps) do if s.quest == 8 and s.kind == "objective" then remaining = s.left end end
+check(remaining == 3, "active quest 8 uses live remaining count, got " .. tostring(remaining))
+
+local labels = {}
+for _, st in ipairs(plan.steps) do labels[#labels + 1] = ns.Planner.Describe(st) end
+local joined = table.concat(labels, "\n")
+check(joined:find("Accept: Boar Trouble from Gornek", 1, true), "pickup names the quest giver")
+check(joined:find("Turn in: Boar Trouble to Gornek", 1, true), "turn-in names the NPC")
+check(joined:find("Collect Tusk from Bristleback", 1, true), "item objective names the mob that drops it")
+ns.Planner.plan = plan
+ns.UI.Refresh()
+ns.Settings.Toggle()
+check(not seen[9], "item-started quest skipped while the item is not in bags")
+bags[901] = 1
+refresh()
+local planItem = ns.Util.RunSync(ns.Planner.Build)
+local itemStep
+for _, st in ipairs(planItem.steps) do if st.quest == 9 and st.kind == "pickup" then itemStep = st end end
+check(itemStep and itemStep.anywhere, "item-started quest planned once the item is in bags")
+check(itemStep and ns.Planner.Describe(itemStep) == "Accept: A Strange Note (use Strange Note)", "item pickup label: " .. tostring(itemStep and ns.Planner.Describe(itemStep)))
+bags[901] = nil
+refresh()
+
+print("Plan:")
+for i, s in ipairs(plan.steps) do
+    print(string.format("  %2d. %-40s work %4ds", i, ns.Planner.Describe(s), s.work))
+end
+print(string.format("  %d candidates, %.1f min, %d xp", plan.candidates, plan.seconds / 60, plan.xp))
+
+-- Other zones: a chain follow-up in Mulgore is unlocked and routed after quest 1
+check(seen[10] and seen[1] and seen[10].pickup > seen[1].turnin, "cross-zone follow-up 10 routed after quest 1")
+check(c[11] or candidateIds(10)[11], "quest in another zone is a candidate")
+
+-- Flight choice at an open flight map
+Enum = { FlightPathState = { Current = 0, Reachable = 1, Unreachable = 2 } }
+local nodes = {
+    { nodeID = 1, slotIndex = 1, name = "Razor Hill", state = 0, position = CreateVector2D(0.50, 0.50) },
+    { nodeID = 2, slotIndex = 2, name = "Bloodhoof", state = 1, position = CreateVector2D(1.40, 0.40) },
+    { nodeID = 3, slotIndex = 3, name = "Nowhere", state = 2, position = CreateVector2D(0.10, 0.10) },
+}
+local here = ns.Geo.FromUiMap(1411, 50, 51)
+local dest = ns.Geo.FromArea(215, 40, 40)
+local pick = ns.FlightPick and nil
+pick = ns.Travel.ChooseFlight(nodes, 1411, here, dest, 10)
+check(pick and pick.name == "Bloodhoof", "flight to the node nearest the next step")
+local near = ns.Geo.FromUiMap(1411, 52, 52)
+check(ns.Travel.ChooseFlight(nodes, 1411, here, near, 10) == nil, "no flight when the step is close")
+
+-- Arrow goes to the flight master first when flying is faster
+ns.char.taxi = { [1] = ns.Geo.FromUiMap(1411, 52, 30), [2] = ns.Geo.FromUiMap(1412, 40, 40) }
+ns.char.taxi[1].name, ns.char.taxi[2].name = "Razor Hill", "Bloodhoof"
+ns.char.taxi[1].zoneMap, ns.char.taxi[2].zoneMap = 1411, 1412
+ns.Graph.Invalidate()
+local farStep = { quest = 11, kind = "pickup", point = dest, work = 5 }
+local point, title = ns.Travel.ArrowTarget(farStep)
+check(point == ns.char.taxi[1], "arrow points to the flight master first, got " .. tostring(title))
+check(ns.Travel.LegText(farStep) == "Fly to Bloodhoof", "travel line: " .. tostring(ns.Travel.LegText(farStep)))
+-- Opening the flight map takes the planned flight
+do
+    local took
+    C_TaxiMap = { GetAllTaxiNodes = function() return nodes end }
+    GetTaxiMapID = function() return 1411 end
+    TakeTaxiNode = function(slot) took = slot end
+    local savedPlan = ns.Planner.plan
+    ns.Planner.plan = { steps = { farStep }, quests = {}, seconds = 0, xp = 0 }
+    local errsBefore = #(WaystrideDB.errors or {})
+    ns.Fire("TAXIMAP_OPENED")
+    check(took == 2, "auto flight takes the flight to Bloodhoof (took " .. tostring(took) .. ")")
+    check(#(WaystrideDB.errors or {}) == errsBefore, "auto flight reports no error")
+    ns.Planner.plan = savedPlan
+    C_TaxiMap, GetTaxiMapID, TakeTaxiNode = nil, nil, nil
+end
+ns.char.taxi = nil
+ns.Graph.Invalidate()
+
+-- Log cap: with a cap of 1 and quest 8 already in the log, nothing new can be picked up
+-- until 8 is turned in.
+ns.State.logCap = 1
+local plan2 = ns.Util.RunSync(ns.Planner.Build)
+ns.State.logCap = 20
+local open, maxOpen = ns.State.activeCount, ns.State.activeCount
+for _, s in ipairs(plan2.steps) do
+    if s.kind == "pickup" then open = open + 1 elseif s.kind == "turnin" then open = open - 1 end
+    if open > maxOpen then maxOpen = open end
+end
+check(maxOpen <= 1, "log cap respected, peak " .. maxOpen)
+
+-- Hardcore with nothing safe: reports an unlock level
+log = {}
+for id in pairs(quests) do completed[id] = true end
+completed[7] = nil
+ns.SetMode("hardcore")
+refresh()
+local plan3 = ns.Util.RunSync(ns.Planner.Build)
+check(plan3.questSteps == 0, "hardcore: no quest steps when only quest 7 remains")
+check(plan3.unlockLevel == 14, "hardcore: unlock level 14 for a level 12 quest with lead 2, got " .. tostring(plan3.unlockLevel))
+
+-- Harvested-only quest shows up for the right faction
+completed = {}
+ns.SetMode("normal")
+
+ns.harvest.quests = { [90001] = { title = "Skyborne Errand", level = 10, minLevel = 9, factions = { Horde = true },
+    giver = { map = 1411, mx = 51, my = 51, area = 14, npc = 555 } } }
+ns.Data.AddHarvestOnlyToIndex()
+refresh()
+c = candidateIds(10)
+check(c[90001], "harvest-only quest is a candidate for Horde")
+player.faction = "Alliance"
+refresh()
+c = candidateIds(10)
+check(not c[90001], "harvest-only quest hidden from Alliance")
+
+ns.HandleCommand("status")
+-- Travel graph -------------------------------------------------------------------
+player.faction = "Horde"
+ns.State.RefreshPlayer()
+ns.Graph.Invalidate()
+local duro = ns.Geo.FromUiMap(1411, 50, 50)
+local mulg = ns.Geo.FromUiMap(1412, 50, 50)
+local tirisfal = ns.Geo.FromUiMap(1420, 60, 60)
+local straight = ns.Geo.Distance(duro, mulg) / ns.Geo.GroundSpeed(10)
+local viaPasses = ns.Graph.Cost(duro, mulg, 10)
+check(viaPasses < math.huge and viaPasses >= straight, "Durotar to Mulgore goes through zone crossings")
+-- Rides: with a small made-up dataset, so only the zeppelin connects the zones.
+local realData = ns.TravelData
+ns.TravelData = { crossings = {}, zones = {
+    [1411] = { "Durotar", 1414, 1411, { { 1420, "zeppelin", 50.5, 12.7, 2 } } },
+    [1420] = { "Tirisfal Glades", 1415, 1416, { { 1411, "zeppelin", 60.6, 58.9, 2 } } },
+} }
+ns.Graph.Invalidate()
+local hops = ns.Graph.Path(duro, tirisfal, 10)
+local kinds = {}
+for _, h in ipairs(hops) do kinds[#kinds + 1] = h.kind end
+check(table.concat(kinds, ",") == "walk,zeppelin", "Horde route to Tirisfal takes the zeppelin: " .. table.concat(kinds, ","))
+check((ns.Travel.LegText({ quest = 1, kind = "pickup", point = tirisfal, work = 5 }) or ""):find("Zeppelin to Tirisfal Glades"), "travel line names the zeppelin")
+player.faction = "Alliance"; ns.State.RefreshPlayer(); ns.Graph.Invalidate()
+check(#ns.Graph.Path(duro, tirisfal, 10) == 0, "Alliance never takes the Horde zeppelin")
+player.faction = "Horde"; ns.State.RefreshPlayer()
+ns.TravelData = realData
+ns.Graph.Invalidate()
+
+-- Hearthstone
+ns.char.hearth = { map = 1412, mx = 50, my = 51, name = "Bloodhoof Village" }
+ns.Graph.Invalidate()
+C_Item.GetItemCount = function(id) if id == 6948 then return 1 end return bags[id] or 0 end
+C_Container = { GetItemCooldown = function() return 0, 0, 1 end }
+check(ns.Graph.HearthReady(), "hearthstone ready")
+local withHearth = ns.Graph.Cost(duro, mulg, 10, true)
+check(withHearth < viaPasses, "hearthstone shortens the first leg: " .. math.floor(withHearth) .. " < " .. math.floor(viaPasses))
+local farStep2 = { quest = 11, kind = "pickup", point = mulg, work = 5 }
+C_Map.GetPlayerMapPosition = function() return CreateVector2D(0.50, 0.50) end
+check((ns.Travel.LegText(farStep2) or ""):find("Hearthstone"), "travel line mentions the Hearthstone: " .. tostring(ns.Travel.LegText(farStep2)))
+ns.char.hearth = nil
+C_Map.GetPlayerMapPosition = function() return CreateVector2D(0.50, 0.52) end
+ns.Graph.Invalidate()
+
+-- Stable routing ------------------------------------------------------------------
+ns.SetMode("normal")
+log = {}
+completed = {}
+refresh()
+-- (Class chain focus would put quest 6's pickup back in front, since the test
+-- only drops the step without accepting the quest.)
+ns.profile.classChainFocus = false
+ns.Planner.plan = ns.Util.RunSync(function() return ns.Planner.Build() end)
+local before = {}
+for i, st in ipairs(ns.Planner.plan.steps) do before[i] = st.quest .. st.kind .. (st.index or "") end
+table.remove(ns.Planner.plan.steps, 1)   -- as if the first step was done
+local after = ns.Util.RunSync(function() return ns.Planner.Build({ keep = true }) end)
+local same = true
+for i = 2, math.min(#before, 6) do
+    local st = after.steps[i - 1]
+    if not st or (st.quest .. st.kind .. (st.index or "")) ~= before[i] then same = false end
+end
+check(same, "keeping the route preserves the order of the remaining steps")
+ns.profile.classChainFocus = true
+-- With focus on, the class quest leads the route
+do
+    local fplan = ns.Util.RunSync(function() return ns.Planner.Build() end)
+    local first = fplan.steps[1] and ns.Data.Get(fplan.steps[1].quest)
+    check(first and first.classQuest, "class chain focus puts the class quest first")
+end
+
+-- Turn-in run ---------------------------------------------------------------------
+log[1] = { level = 8, complete = true, objectives = {} }
+log[7] = { level = 12, complete = true, objectives = {} }
+log[8] = { level = 9, complete = false, objectives = { { finished = false, numFulfilled = 0, numRequired = 5 } } }
+refresh()
+ns.Planner.turnIn = true
+local tplan = ns.Util.RunSync(function() return ns.Planner.Build() end)
+ns.Planner.turnIn = false
+local onlyTurnins, n = true, 0
+for _, st in ipairs(tplan.steps) do n = n + 1; if st.kind ~= "turnin" or st.quest == 8 then onlyTurnins = false end end
+check(tplan.turnIn and n == 2 and onlyTurnins, "turn-in run hands in only the completed quests")
+
+-- Shortest Path Forever bridge ------------------------------------------------------
+local sent
+ShortestPathForever = { API = { version = 2, minor = 18,
+    NavigateRoute = function(owner, stops) sent = { owner = owner, stops = stops } return true end,
+    Cancel = function() return true end,
+    Estimate = function() return 95 end,
+} }
+ns.profile.arrow = "auto"
+check(ns.Nav.Provider() == "spf", "auto navigation prefers Shortest Path Forever")
+local splan = ns.Util.RunSync(function() return ns.Planner.Build() end)
+ns.Planner.plan = splan
+ns.SPF.lastKey = nil
+ns.Nav.Refresh(splan)
+check(sent and sent.owner == "Waystride" and #sent.stops >= 1, "steps handed to Shortest Path")
+local allHeld, hasHandin = true, false
+for _, st in ipairs(sent and sent.stops or {}) do
+    if not st.hold then allHeld = false end
+    if st.handins then hasHandin = true end
+    check(st.x > 0 and st.x <= 1 and st.y > 0 and st.y <= 1, "stop coordinates are 0-1")
+end
+check(allHeld, "every stop is held until Waystride moves on")
+check(ns.SPF.Estimate(splan.steps[1].point) == 95, "travel time comes from Shortest Path")
+local count1 = sent
+ns.Nav.Refresh(splan)
+check(sent == count1, "the same stops are not sent twice")
+ShortestPathForever = nil
+ns.SPF.lastKey = nil
+
+-- Quest item button -------------------------------------------------------------------
+C_QuestLog.GetLogIndexForQuestID = function(id) return id == 8 and 3 or nil end
+function GetQuestLogSpecialItemInfo(i) if i == 3 then return "|Hitem:12345:|h[Tusk Kit]|h", 134400, 1 end end
+WaystrideFrame = setmetatable({ IsShown = function() return true end, GetLeft = function() return 900 end,
+    GetTop = function() return 600 end, GetEffectiveScale = function() return 1 end }, frameMeta)
+UIParent.GetEffectiveScale = function() return 1 end
+ns.Planner.plan = { steps = { { quest = 8, kind = "objective", index = 1 } }, quests = {} }
+ns.ItemButton.Update()
+check(WaystrideItemButton == nil or true, "item button updated without error")
+
+-- Kill XP ---------------------------------------------------------------------------
+check(ns.Score.KillXP(10, 10) == 95, "kill XP for a same-level mob is level*5+45, got " .. ns.Score.KillXP(10, 10))
+check(ns.Score.KillXP(2, 10) == 0, "grey mobs give no XP")
+check(ns.Score.KillXP(12, 10) > 95, "higher mobs give more")
+GetXPExhaustion = function() return 100000 end
+local plain = ns.Score.KillValue(ns.Data.Get(1), 10)
+GetXPExhaustion = function() return nil end
+check(plain > ns.Score.KillValue(ns.Data.Get(1), 10), "rested XP raises kill value")
+
+-- NPC index, danger, grind, services ----------------------------------------------------
+player.faction = "Horde"; player.level = 10
+log = {}; completed = {}
+ns.SetMode("normal")
+refresh()
+ns.Util.RunSync(ns.NpcIndex.BuildAsync)
+check(ns.NpcIndex.ready and #ns.NpcIndex.byZone[14].elite == 1, "elite indexed")
+check(#ns.NpcIndex.byZone[14].service >= 2, "vendor and innkeeper indexed as services")
+local esc = ns.Data.Get(13)
+check(ns.Danger.IsKillerType(esc), "escort quests are flagged as risky")
+local s13 = ns.Danger.Score(esc, 10)
+check(s13 >= 20, "escort danger at least 20, got " .. s13)
+local s1 = ns.Danger.Score(ns.Data.Get(1), 10)
+check(s1 >= 15, "elite next to the boar camp raises danger, got " .. s1)
+ns.harvest.danger = { [1] = { near = 2 } }
+ns.Danger.Invalidate()
+check(ns.Danger.Score(ns.Data.Get(1), 10) >= s1 + 30, "recorded near-deaths raise danger")
+ns.SetMode("hardcore")
+ns.profile.hardcoreMaxDanger = 40
+ns.Danger.Invalidate()
+check(not ns.Danger.Allowed(ns.Data.Get(1), 10), "hardcore ceiling refuses a quest with close calls")
+ns.profile.hardcoreMaxDanger = 70
+ns.harvest.danger = nil
+ns.Danger.Invalidate()
+check(ns.Danger.ValueFactor(ns.Data.Get(13), 10) < 1, "danger lowers value")
+
+-- Grind spot when nothing is safe
+for id in pairs(quests) do completed[id] = true end
+refresh()
+local gplan = ns.Util.RunSync(function() return ns.Planner.Build() end)
+local gstep
+for _, st in ipairs(gplan.steps) do if st.kind == "grind" then gstep = st end end
+check(gstep and gstep.action:find("Dustwind Harpy"), "grind advice names a mob: " .. tostring(gstep and gstep.action))
+completed = {}
+ns.SetMode("normal")
+
+-- Hunter pet catch-up
+do
+    local petXP = { 300, 1000 }
+    GetPetExperience = function() return petXP[1], petXP[2] end
+    local oldExists = UnitExists
+    UnitExists = function(u) return u == "pet" end
+    player.level, player.petLevel = 14, 7
+    refresh()
+    local st = ns.Pet.Status()
+    check(st and st.level == 7 and st.gap == 7 and st.xpMax == 1000, "pet status reads level, gap and XP")
+    local lo, hi = ns.Pet.Band(7)
+    check(lo == 9 and hi == 10, "pet band also gives you XP (grey at 14 is 8): " .. tostring(lo) .. "-" .. tostring(hi))
+    do
+        local saveLevel = player.level
+        player.level = 20
+        refresh()
+        local slo, shi, stretched = ns.Pet.Band(7)
+        check(slo == 14 and shi == 15 and stretched, "pet far behind: lowest mobs that give you XP: " .. tostring(slo) .. "-" .. tostring(shi))
+        player.level = 33
+        refresh()
+        local ulo = ns.Pet.Band(24)
+        check(ulo == 26, "level 33 with a level 24 pet: mobs from 26, got " .. tostring(ulo))
+        player.level = saveLevel
+        refresh()
+    end
+    check(ns.State.GreyLimit(7) == 2 and ns.State.GreyLimit(45) == 35, "grey limits by level")
+    -- At 13 the harpies (8-9) give you XP and suit the pet
+    player.level = 13
+    refresh()
+    local pplan2 = ns.Planner.Build()
+    local first = pplan2.steps[1]
+    check(first and first.kind == "petgrind", "pet grind goes first in the route")
+    check(first and first.action:find("Dustwind Harpy"), "pet grind names a mob in the pet's range: " .. tostring(first and first.action))
+    check(first and first.petTarget == 12, "pet grind runs until the pet is one level behind")
+    check(first and first.spot.killsToLevel and first.spot.killsToLevel > 0, "pet grind estimates kills")
+    check(first and first.playerXP and first.playerXP > 0 and pplan2.petXP == first.playerXP, "pet grind counts your own kill XP")
+    check(pplan2.petSeconds == first.work, "pet grind time is kept apart")
+    -- A quest mob close to the pet's level range is used first, wherever it is
+    do
+        local here = ns.Geo.PlayerPoint()
+        local saved = ns.NpcIndex.info[200]
+        local far = { c = here.c, x = here.x + 5000, y = here.y, area = here.area, map = here.map }
+        local steps = { { quest = 1, kind = "objective", index = 1, point = far } }
+        ns.NpcIndex.info[200] = { min = 10, max = 11, rank = 0 }
+        local qs = ns.Pet.QuestMobSpot(steps, here, 8, 9, 7)
+        check(qs and qs.npc == 200 and qs.questName == "Boar Trouble", "quest mob 2 levels over the pet's range is used")
+        ns.NpcIndex.info[200] = { min = 12, max = 12, rank = 0 }
+        check(ns.Pet.QuestMobSpot(steps, here, 8, 9, 7) == nil, "quest mob 3 levels over is not")
+        ns.NpcIndex.info[200] = { min = 7, max = 8, rank = 0 }
+        check(ns.Pet.QuestMobSpot(steps, here, 8, 9, 7) == nil, "quest mob that is grey to you (7 at 13) is not")
+        ns.NpcIndex.info[200] = { min = 8, max = 9, rank = 0 }
+        local step2 = ns.Pet.Step(here, steps)
+        check(step2 and step2.action:find("for Boar Trouble"), "pet step names the quest: " .. tostring(step2 and step2.action))
+        ns.NpcIndex.info[200] = saved
+    end
+    local tline = ns.Pet.Objectives(first)[3]
+    check(tline and tline.text:find("to level 12") and tline.text:find("xp for you"), "pet card shows time and your XP: " .. tostring(tline and tline.text))
+    local objs = ns.Pet.Objectives(first)
+    check(objs[1].have == 7 and objs[1].need == 12 and objs[2].text:find("30%%"), "pet objectives show level and XP")
+    check(not ns.Planner.StepDone or not ns.Planner.StepDone(first), "pet step not done while behind")
+    -- Hysteresis: at 2 behind the catch-up keeps going, at 1 it ends
+    player.petLevel = 11
+    check(ns.Pet.Behind() ~= nil, "catch-up continues at 2 levels behind")
+    player.petLevel = 12
+    check(ns.Pet.Behind() == nil, "catch-up ends within 1 level")
+    player.petLevel = 11
+    check(ns.Pet.Behind() == nil, "2 behind does not start it again")
+    -- Info only
+    player.level = 14
+    refresh()
+    player.petLevel = 7
+    ns.profile.petCatchUp = "info"
+    local iplan = ns.Planner.Build()
+    check(iplan.steps[1] == nil or iplan.steps[1].kind ~= "petgrind", "info mode adds no step")
+    check(ns.Pet.InfoLine():find("7 levels behind"), "info mode note")
+    ns.profile.petCatchUp = "first"
+    -- Not a hunter
+    player.classId = 1
+    refresh()
+    check(ns.Pet.Status() == nil, "no pet catch-up for other classes")
+    player.classId = 3
+    -- Hardcore keeps the band below you by the safety lead
+    ns.SetMode("hardcore")
+    player.petLevel = 11
+    local hlo, hhi = ns.Pet.Band(11)
+    check(hhi == 12, "hardcore pet band stays 2 below you: " .. tostring(hhi))
+    ns.SetMode("normal")
+    player.level, player.petLevel = 10, nil
+    ns.char.petCatching = nil
+    UnitExists = oldExists
+    GetPetExperience = nil
+    refresh()
+end
+
+-- Training at even levels, vendor when bags are full, inn at the end of a session
+ns.char.trainedLevel = nil
+refresh()
+C_Container.GetContainerNumFreeSlots = function() return 0 end
+ns.profile.sessionMinutes = 20
+local vplan = ns.Util.RunSync(function() return ns.Planner.Build() end)
+local kinds2 = {}
+for _, st in ipairs(vplan.steps) do
+    local k = (st.kind == "train" and st.skill) and "proftrain" or st.kind
+    kinds2[k] = (kinds2[k] or 0) + 1
+end
+check(kinds2.train == 1, "class training stop at level 10")
+check(kinds2.vendor == 1, "vendor stop when bags are full")
+check(vplan.steps[#vplan.steps].kind == "rest", "session ends at an innkeeper")
+check(ns.Planner.Describe(vplan.steps[#vplan.steps]):find("Innkeeper Grosk"), "rest step names the innkeeper")
+ns.profile.sessionMinutes = 0
+C_Container.GetContainerNumFreeSlots = nil
+ns.char.trainedLevel = 10
+
+-- Dungeons
+local realDungeons = ns.TravelData.dungeons
+ns.TravelData.dungeons = { TC = { "Test Cave", 1411, 70, 70, 9, 12, 5, 3, { 12 }, 1800 } }
+ns.Geo.dungeons[718] = {}
+ns.Data.Invalidate()
+check(ns.Data.Get(12).dungeon, "quest in a dungeon area is a dungeon quest")
+local sug = ns.Dungeons.Suggest(10)
+check(#sug == 1 and #sug[1].quests == 1, "dungeon suggested with its quest")
+ns.Dungeons.Prepare("TC")
+local dplan = ns.Util.RunSync(function() return ns.Planner.Build() end)
+local hasPickup, entranceLast = false, false
+for i, st in ipairs(dplan.steps) do
+    if st.quest == 12 and st.kind == "pickup" then hasPickup = true end
+    if st.kind == "dungeon" then entranceLast = true end
+end
+check(hasPickup and entranceLast, "preparing a dungeon picks up its quest and goes to the entrance")
+ns.char.lockouts = { TC = time() }
+check(ns.Dungeons.LockedFor("TC") > 0, "lockout tracked")
+ns.Dungeons.Prepare(nil)
+ns.char.lockouts = nil
+ns.TravelData.dungeons = realDungeons
+
+-- Info window renders every tab
+ns.Planner.plan = dplan
+for name, fn in pairs(ns.Panels.render) do
+    local ok, err = pcall(fn)
+    check(ok, "info tab " .. name .. " renders: " .. tostring(err))
+end
+
+-- Sharing round trip
+local store = {}
+C_EncodingUtil = {
+    SerializeCBOR = function(t) store[#store + 1] = t return tostring(#store) end,
+    DeserializeCBOR = function(k) return store[tonumber(k)] end,
+    CompressString = function(x) return x end, DecompressString = function(x) return x end,
+    EncodeBase64 = function(x) return x end, DecodeBase64 = function(x) return x end,
+}
+ns.harvest.quests = { [90002] = { title = "Shared Quest", level = 9, minLevel = 8, factions = { Horde = true },
+    giver = { map = 1411, mx = 50, my = 50, area = 14 } } }
+local text = ns.Share.Export()
+check(text and text:sub(1, 4) == "WS1:", "export produces text")
+ns.harvest.quests = {}
+local okImp, msg = ns.Share.Import(text)
+check(okImp and ns.harvest.quests[90002] and ns.harvest.quests[90002].title == "Shared Quest", "import restores quests: " .. tostring(msg))
+check(not ns.Share.Import("hello"), "import rejects other text")
+C_EncodingUtil = nil
+
+-- Legacy -----------------------------------------------------------------------------
+player.level = 10; player.classId = 3; player.faction = "Horde"
+ns.SetMode("normal")
+completed = {}; log = {}
+refresh()
+local ACH = {
+    { 61001, "Novice Hunter", false, "Reach level 25 on a Hunter for the first time", 1, {} },
+    { 61002, "Novice Mage", false, "Reach level 25 on a Mage for the first time", 1, {} },
+    { 61003, "Novice Spelunker", false, "Defeat the final boss of each dungeon", 1,
+      { { "Ragefire Chasm", false }, { "Wailing Caverns", true } } },
+    { 61004, "Honor Rank 3", false, "Reach PvP Honor rank 3", 1, {} },
+    { 61005, "Explore Azeroth", false, "Explore every zone", 1, { { "Durotar", false }, { "Mulgore", true } } },
+    { 61006, "Novice Warrior", true, "Reach level 25 on a Warrior", 1, {} },
+    { 700, "Some Achievement", false, "Not a Legacy challenge", 0, {} },
+}
+function GetCategoryList() return { 1 } end
+function GetCategoryNumAchievements() return #ACH end
+function GetAchievementInfo(cat, i)
+    local a = ACH[i]
+    if not a then return nil end
+    return a[1], a[2], 0, a[3], nil, nil, nil, a[4]
+end
+local function byId(id) for _, a in ipairs(ACH) do if a[1] == id then return a end end end
+function GetAchievementNumCriteria(id) return #byId(id)[6] end
+function GetAchievementCriteriaInfo(id, k) local c = byId(id)[6][k] return c[1], 0, c[2], 0, 1 end
+C_Traits = { GetTraitCurrencyForAchievement = function(cur, id) local a = byId(id) return cur == 4225 and a and a[5] or 0 end }
+
+local ch = ns.Legacy.Challenges()
+check(#ch == 6, "six Legacy challenges found (plain achievements ignored), got " .. #ch)
+local earned, total = ns.Legacy.Points()
+check(earned == 1 and total == 6, "points earned and total")
+local guide = ns.Legacy.Guide()
+check(guide[1].c.name == "Novice Hunter", "first guide item is this class's next milestone: " .. guide[1].c.name)
+check(guide[1].how:find("15 levels to go"), "guide says how far: " .. guide[1].how)
+local hasPvp = false
+for _, item in ipairs(guide) do if item.c.category == "pvp" then hasPvp = true end end
+check(not hasPvp, "PvP challenges hidden by default")
+local spel
+for _, item in ipairs(guide) do if item.c.name == "Novice Spelunker" then spel = item end end
+check(spel and spel.how:find("Ragefire Chasm") and not spel.how:find("Wailing"), "Spelunker lists only the missing final bosses")
+ns.profile.pvpContent = true
+hasPvp = false
+for _, item in ipairs(ns.Legacy.Guide()) do if item.c.category == "pvp" then hasPvp = true end end
+check(hasPvp, "PvP challenges shown when Include PvP is on")
+ns.profile.pvpContent = false
+
+-- Perk recommendations
+local function validBuild(build)
+    local have, inTree = {}, {}
+    for _, b in ipairs(build) do have[b.perk.key] = b.ranks; inTree[b.perk.tree] = (inTree[b.perk.tree] or 0) + b.ranks end
+    for _, b in ipairs(build) do
+        local p = b.perk
+        if p.pre and (have[p.pre[1]] or 0) < p.pre[2] then return false, p.name .. " missing prerequisite" end
+        if (inTree[p.tree] or 0) - b.ranks < p.req then return false, p.name .. " tree gate" end
+    end
+    return true
+end
+local build, spent = ns.Legacy.Recommend(16)
+check(spent == 16, "spends all 16 points")
+local ok, why = validBuild(build)
+check(ok, "build respects prerequisites and tree gates: " .. tostring(why))
+local names = {}
+for _, b in ipairs(build) do names[b.perk.key] = b.ranks end
+check(names.wellRested == 5, "leveling build maxes Well Rested")
+check(names.frequentFlier == 1, "leveling build takes Frequent Flier")
+check(not names.greatHonor, "no PvP perk without Include PvP")
+ns.SetMode("hardcore")
+build = ns.Legacy.Recommend(16)
+names = {}
+for _, b in ipairs(build) do names[b.perk.key] = b.ranks end
+check(not names.reinforce and not names.quickDead, "hardcore skips death perks")
+check((names.thrill or 0) >= 3, "hardcore favors Thrill of Adventure")
+ok, why = validBuild(build)
+check(ok, "hardcore build is valid: " .. tostring(why))
+ns.SetMode("normal")
+check(#ns.Legacy.Recommend(4) <= 4, "a small cap is respected")
+
+-- PvP quests stay out unless on
+refresh()
+check(ns.Filter.IsPvP(ns.Data.Get(14)), "Warsong quest detected as PvP")
+check(not candidateIds(10)[14], "PvP quest excluded by default")
+ns.profile.pvpContent = true
+refresh()
+check(candidateIds(10)[14], "PvP quest allowed with Include PvP")
+ns.profile.pvpContent = false
+refresh()
+
+-- Dungeons that still count for a Spelunker challenge
+ns.TravelData.dungeons = { RFC = { "Ragefire Chasm", 1454, 50, 50, 9, 18, 5, 2, {}, 1800 },
+                           WC = { "Wailing Caverns", 1413, 46, 36, 9, 24, 5, 3, {}, 2400 } }
+local sg = ns.Dungeons.Suggest(10)
+local rfc, wc
+for _, x in ipairs(sg) do if x.d.key == "RFC" then rfc = x end if x.d.key == "WC" then wc = x end end
+check(rfc and rfc.legacy == "Novice Spelunker", "Ragefire Chasm counts for Novice Spelunker")
+check(wc and not wc.legacy, "Wailing Caverns already done for Legacy")
+ns.TravelData.dungeons = realDungeons
+
+-- Legacy Forever exploration detour
+LegacyForever = { API = { version = 2, minor = 1, Targets = function()
+    return { { key = "k1", kind = "explore", text = "Razor Hill", achievementName = "Explore Azeroth",
+               place = { map = 1411, x = 0.53, y = 0.45 } },
+             { key = "k2", kind = "kill", text = "Some boss", achievementName = "Other", place = { map = 1411, x = 0.2, y = 0.2 } } }
+end } }
+local lplan = ns.Util.RunSync(function() return ns.Planner.Build() end)
+local legacySteps = 0
+for _, st in ipairs(lplan.steps) do if st.kind == "legacy" then legacySteps = legacySteps + 1 end end
+check(legacySteps == 1, "one nearby exploration detour added (kills skipped), got " .. legacySteps)
+LegacyForever = nil
+ns.Planner.plan = lplan
+check(pcall(ns.Panels.render.legacy), "Legacy tab renders")
+
+-- Auto questing ---------------------------------------------------------------------
+ns.SetMode("normal")
+completed = {}; log = {}
+player.level = 10
+refresh()
+ns.Planner.plan = ns.Util.RunSync(function() return ns.Planner.Build() end)
+local calls = {}
+function AcceptQuest() calls[#calls + 1] = "accept" end
+function CompleteQuest() calls[#calls + 1] = "complete" end
+function GetQuestReward(i) calls[#calls + 1] = "reward:" .. tostring(i) end
+function IsQuestCompletable() return true end
+local currentQuest = 1
+function GetQuestID() return currentQuest end
+QuestFrame = { IsShown = function() return true end }
+local shift = false
+IsShiftKeyDown = function() return shift end
+
+check(ns.AutoQuest.ShouldAccept(1), "accepts a quest the route wants")
+check(not ns.AutoQuest.ShouldAccept(5), "skips a grey quest")
+check(not ns.AutoQuest.ShouldAccept(4), "skips another race's quest")
+check(not ns.AutoQuest.ShouldAccept(14), "skips a PvP quest")
+check(ns.AutoQuest.ShouldAccept(99999), "accepts an unknown quest in normal mode")
+ns.SetMode("hardcore")
+check(not ns.AutoQuest.ShouldAccept(99999), "leaves unknown quests to you in hardcore")
+check(not ns.AutoQuest.ShouldAccept(13), "never auto-accepts an escort in hardcore")
+ns.SetMode("normal")
+shift = true
+check(not ns.AutoQuest.ShouldAccept(1), "Shift pauses auto accept")
+shift = false
+
+ns.Fire("QUEST_DETAIL")
+check(calls[#calls] == "accept", "QUEST_DETAIL accepts")
+ns.Fire("QUEST_PROGRESS")
+check(calls[#calls] == "complete", "QUEST_PROGRESS completes")
+
+-- Rewards
+function GetQuestMoneyToGet() return 0 end
+local choices = {}
+function GetNumQuestChoices() return #choices end
+function GetQuestItemLink(_, i) return choices[i] and choices[i].link end
+local itemInfo = {}
+function GetItemInfo(link) local it = itemInfo[link] if not it then return nil end
+    return link, link, 2, it.ilvl, 1, "Armor", "", 1, it.loc, 0, it.price, it.class, it.sub end
+function GetInventoryItemLink(_, slot) return (slot == 5 and "chest_old") or ((slot == 11 or slot == 12) and "ring_old") or nil end
+function UnitGUID() return nil end
+function UnitName() return nil end
+itemInfo.ring_old = { ilvl = 11, loc = "INVTYPE_FINGER", price = 1, class = 4, sub = 0 }
+itemInfo.chest_old = { ilvl = 10, loc = "INVTYPE_CHEST", price = 5, class = 4, sub = 2 }
+itemInfo.mail = { ilvl = 18, loc = "INVTYPE_CHEST", price = 100, class = 4, sub = 3 }      -- hunter below 40: leather
+itemInfo.leather = { ilvl = 16, loc = "INVTYPE_CHEST", price = 80, class = 4, sub = 2 }
+itemInfo.ring = { ilvl = 12, loc = "INVTYPE_FINGER", price = 300, class = 4, sub = 0 }
+choices = { { link = "mail" }, { link = "leather" }, { link = "ring" } }
+local idx, why = ns.AutoQuest.ChooseReward(3, function(i) return choices[i].link end)
+check(idx == 2, "takes the leather upgrade a level 10 hunter should wear, got " .. tostring(idx) .. " (" .. tostring(why) .. ")")
+choices = { { link = "chest_old" }, { link = "ring" } }
+idx, why = ns.AutoQuest.ChooseReward(2, function(i) return choices[i].link end)
+check(idx == 2 and why == "sells for most", "no upgrade: takes the most valuable")
+ns.profile.rewardChoice = "ask"
+idx = ns.AutoQuest.ChooseReward(2, function(i) return choices[i].link end)
+check(idx == nil, "ask mode leaves the choice to you")
+ns.profile.rewardChoice = "upgrade"
+choices = { { link = "mail" }, { link = "leather" } }
+ns.Fire("QUEST_COMPLETE")
+check(calls[#calls] == "reward:2", "QUEST_COMPLETE takes the chosen reward: " .. calls[#calls])
+choices = {}
+ns.Fire("QUEST_COMPLETE")
+check(calls[#calls] == "reward:nil", "no choices: plain turn-in")
+GetQuestMoneyToGet = function() return 500 end
+local before = #calls
+ns.Fire("QUEST_COMPLETE")
+check(#calls == before, "never pays gold to turn in")
+GetQuestMoneyToGet = function() return 0 end
+
+-- Gossip
+local selected
+C_GossipInfo = {
+    GetActiveQuests = function() return { { questID = 7, isComplete = false }, { questID = 8, isComplete = true } } end,
+    GetAvailableQuests = function() return { { questID = 5 }, { questID = 1 } } end,
+    SelectActiveQuest = function(id) selected = "turnin:" .. id end,
+    SelectAvailableQuest = function(id) selected = "accept:" .. id end,
+}
+ns.Fire("GOSSIP_SHOW")
+check(selected == "turnin:8", "gossip hands in the completed quest first")
+C_GossipInfo.GetActiveQuests = function() return {} end
+ns.Fire("GOSSIP_SHOW")
+check(selected == "accept:1", "then picks up the wanted quest, skipping the grey one")
+
+-- Professions ---------------------------------------------------------------------------
+player.level = 10; player.classId = 3; player.faction = "Horde"
+ns.SetMode("normal")
+completed = {}; log = {}
+refresh()
+local skills = { { name = "Professions", isHeader = true }, { name = "Mining", rank = 72, maxRank = 75, skillID = 186 } }
+C_SkillInfo = { GetNumSkillLines = function() return #skills end, GetSkillLineInfo = function(i) return skills[i] end }
+ns.Util.RunSync(ns.NpcIndex.BuildAsync)
+local known = ns.Professions.Known()
+check(known[186] and known[186].rank == 72, "Mining read from C_SkillInfo")
+local due = ns.Professions.TrainingDue()
+check(#due == 1 and due[1].next == "Journeyman" and due[1].ok, "Journeyman Mining due at level 10")
+local pstops = ns.Professions.Stops(ns.Geo.PlayerPoint(), 10)
+local pk = {}
+for _, st in ipairs(pstops) do pk[#pk + 1] = st.action end
+local joinedP = table.concat(pk, " | ")
+check(joinedP:find("Journeyman Mining") and joinedP:find("Krunn"), "train stop at the mining trainer: " .. joinedP)
+check(joinedP:find("Learn First Aid from Rawrk"), "learn First Aid stop")
+check(not joinedP:find("Cooking"), "no Cooking stop when no Cooking trainer is known")
+check(ns.Professions.TrainerMatch(171, 3)(ns.NpcIndex.info[313]), "Expert Alchemist teaches Expert")
+check(not ns.Professions.TrainerMatch(171, 3)(ns.NpcIndex.info[314]), "Journeyman Alchemist does not teach Expert")
+local rec2 = ns.Professions.Recommend()
+check(rec2.primaries[1].name == "Skinning" and rec2.primaries[2].name == "Mining", "leveling hunter: Skinning and Mining")
+check(rec2.alternative and rec2.alternative[2] == "Leatherworking", "class alternative: Leatherworking")
+ns.SetMode("hardcore")
+rec2 = ns.Professions.Recommend()
+check(rec2.primaries[1].name == "Herbalism" and rec2.primaries[2].name == "Alchemy", "hardcore: Herbalism and Alchemy")
+check(rec2.secondaries[1].why:find("essential"), "hardcore calls First Aid essential")
+ns.SetMode("normal")
+skills[2].maxRank = 150; skills[2].rank = 150
+local trainStep = { skill = 186, oldMax = 75, title = "Mining training" }
+check(ns.Professions.StopDone(trainStep), "training stop done once the cap rose")
+-- Secondary rank-ups (opt-in): the Expert Cookbook at Cooking 125, level 20
+skills[3] = { name = "Cooking", rank = 130, maxRank = 150, skillID = 185 }
+local function rankUpActions(lvl)
+    local acts = {}
+    for _, st in ipairs(ns.Professions.Stops(ns.Geo.PlayerPoint(), lvl)) do if st.rankUp then acts[#acts + 1] = st.action end end
+    return table.concat(acts, " | ")
+end
+ns.profile.secondaryRankUps = false
+check(rankUpActions(20) == "", "no rank-up guidance unless opted in")
+ns.profile.secondaryRankUps = true
+check(rankUpActions(20):find("Buy Expert Cookbook from Gornek"), "Expert Cookbook stop at its vendor: " .. rankUpActions(20))
+check(rankUpActions(19) == "", "no book before level 20")
+skills[3].rank = 120
+check(rankUpActions(20) == "", "no book before Cooking 125")
+-- Artisan quest boost at 225/225
+skills[3].rank, skills[3].maxRank = 225, 225
+local artisan = { id = 9999, skill = { 185, 225 }, objectives = {}, level = 35 }
+check(ns.Professions.IsRankUpQuest(artisan), "Artisan Cooking quest recognised")
+ns.profile.secondaryRankUps = false
+check(not ns.Professions.IsRankUpQuest(artisan), "no Artisan boost unless opted in")
+skills[3] = nil
+
+-- Shopping ----------------------------------------------------------------------------------
+bags = {}
+function UnitExists(u) return u == "pet" end
+C_PetInfo = { GetPetFoodTypes = function() return { "Meat" } end }
+GetInventoryItemLink = function(_, slot) if slot == 18 then return "bow" end return nil end
+itemInfo.bow = { ilvl = 10, loc = "INVTYPE_RANGED", price = 1, class = 2, sub = 2 }
+local needs = ns.Shopping.Needs()
+local nk = {}
+for _, n in ipairs(needs) do nk[n.need] = n.label end
+check(nk.food and nk.water and nk.ammo == "arrows", "hunter needs food, water and arrows")
+local sstops = ns.Shopping.Stops(ns.Geo.PlayerPoint(), 10)
+check(#sstops == 1 and sstops[1].action:find("Zargh"), "restock stop at the Food & Drink vendor: " .. tostring(sstops[1] and sstops[1].action))
+
+local merchant = {
+    { id = 4540, name = "Tough Hunk of Bread", price = 5, stackCount = 1, numAvailable = -1 },
+    { id = 4541, name = "Freshly Baked Bread", price = 25, stackCount = 1, numAvailable = -1 },
+    { id = 159, name = "Refreshing Spring Water", price = 5, stackCount = 1, numAvailable = -1 },
+    { id = 1179, name = "Ice Cold Milk", price = 25, stackCount = 1, numAvailable = -1 },
+    { id = 2515, name = "Sharp Arrow", price = 10, stackCount = 200, numAvailable = -1 },
+    { id = 4542, name = "Moist Cornbread", price = 100, stackCount = 1, numAvailable = -1 },
+}
+local buys = {}
+function GetMerchantNumItems() return #merchant end
+C_MerchantFrame = { GetItemInfo = function(i) local m = merchant[i] return { name = m.name, price = m.price, stackCount = m.stackCount, numAvailable = m.numAvailable } end }
+function GetMerchantItemID(i) return merchant[i].id end
+function GetMerchantItemLink(i) return nil end
+function GetMerchantItemMaxStack() return 200 end
+function BuyMerchantItem(i, q) buys[#buys + 1] = merchant[i].name .. "x" .. q end
+function GetMoney() return 100000 end
+local bought = ns.Shopping.Restock()
+local bj = table.concat(buys, ",")
+check(bj:find("Freshly Baked Bread") and not bj:find("Moist Cornbread") and not bj:find("Tough Hunk"), "buys the best bread for level 10: " .. bj)
+check(bj:find("Ice Cold Milk") and bj:find("Sharp Arrow"), "buys water and arrows: " .. bj)
+buys = {}
+GetMoney = function() return 100 end
+ns.Shopping.Restock()
+local spent = 0
+for _, b in ipairs(buys) do
+    local name, q = b:match("^(.-)x(%d+)$")
+    for _, m in ipairs(merchant) do if m.name == name then spent = spent + tonumber(q) * m.price / m.stackCount end end
+end
+check(spent <= 25, "restock stays within 25% of gold, spent " .. spent)
+GetMoney = function() return 100000 end
+
+-- Vendor upgrades, junk
+function GetMerchantItemLink(i) return i == 1 and "leather" or nil end
+check(#ns.Shopping.Upgrades() == 1, "leather chest listed as a vendor upgrade")
+local used = {}
+C_Container = { GetContainerNumSlots = function(bag) return bag == 0 and 2 or 0 end,
+    GetContainerItemInfo = function(bag, slot) return slot == 1 and { quality = 0 } or { quality = 1 } end,
+    UseContainerItem = function(bag, slot) used[#used + 1] = slot end, GetItemCooldown = function() return 0, 0, 1 end }
+check(ns.Shopping.SellJunk() == 1 and used[1] == 1, "sells only the grey item")
+check(pcall(ns.Panels.render.professions), "Professions tab renders")
+
+-- Resilience and diagnosis ----------------------------------------------------------------
+ns.SetMode("normal"); player.level = 10; completed = {}; log = {}
+refresh()
+local realGet = ns.Data.Get
+ns.Data.Get = function(id) if id == 1 then error("broken quest data") end return realGet(id) end
+local rplan = ns.Util.RunSync(function() return ns.Planner.Build() end)
+local has1 = false
+for _, st in ipairs(rplan.steps) do if st.quest == 1 then has1 = true end end
+check(#rplan.steps > 0 and not has1, "one broken quest is skipped, the rest still plan")
+check(ns.Filter.badQuests[1], "the broken quest is recorded")
+ns.Data.Get = realGet
+ns.Filter.badQuests = {}
+local d = ns.Filter.Diagnose(10)
+check(d.passed > 0 and d.total > 0, "diagnose counts passing quests")
+local seenPvp = false
+for _, r in ipairs(d.reasons) do if r.reason:find("PvP") then seenPvp = true end end
+check(seenPvp, "diagnose lists the PvP reason")
+check(pcall(ns.HandleCommand, "diag"), "/ws diag runs")
+check(ns.profile.lastDiag and ns.profile.lastDiag:find("pass all checks"), "diag saved for bug reports")
+-- A planning crash shows as a failure, not as "no quests"
+local realBuild = ns.Planner.Build
+ns.Planner.Build = function() error("planner exploded") end
+ns.Data.indexed = true
+ns.Planner.Replan(true)
+check(ns.Planner.plan.failed and ns.Planner.plan.failed:find("planner exploded"), "planning failure is kept on the plan")
+ns.Planner.Build = realBuild
+
+-- Planning the way the game runs it: in a coroutine that yields constantly ----------------
+-- (0.8.2 crashed here with "attempt to yield across metamethod/C-call boundary").
+local tick = 0
+GetTimePreciseSec = function() tick = tick + 0.01 return tick end   -- every check is over budget
+ns.SetMode("normal"); player.level = 10; completed = {}; log = {}
+refresh()
+local asyncPlan, asyncErr, resumes = nil, nil, 0
+ns.Util.RunAsync("asynctest", function() return ns.Planner.Build() end,
+    function(plan) asyncPlan = plan end, 0.001, function(err) asyncErr = err end)
+while ns.Util.Step() do resumes = resumes + 1 if resumes > 100000 then break end end
+check(asyncErr == nil, "async planning does not error: " .. tostring(asyncErr))
+check(asyncPlan and #asyncPlan.steps > 0, "async planning produces a route")
+check(resumes > 10, "async planning really yielded (" .. resumes .. " resumes)")
+-- Hardcore with nothing safe goes through the grind spot search inside U.Try
+ns.SetMode("hardcore")
+for id in pairs(quests) do completed[id] = true end
+refresh()
+asyncPlan, asyncErr = nil, nil
+ns.Util.RunAsync("asynctest2", function() return ns.Planner.Build() end,
+    function(plan) asyncPlan = plan end, 0.001, function(err) asyncErr = err end)
+while ns.Util.Step() do end
+check(asyncErr == nil and asyncPlan, "async grind planning does not error: " .. tostring(asyncErr))
+check(asyncPlan and asyncPlan.grind, "async hardcore planning still finds a grind spot")
+local yieldErrors = 0
+for _, e in ipairs(WaystrideDB.errors or {}) do if e.err:find("yield across") then yieldErrors = yieldErrors + 1 end end
+check(yieldErrors == 0, "no yield-across-pcall errors were reported (" .. yieldErrors .. ")")
+-- The real Replan path, end to end
+completed = {}
+ns.SetMode("normal")
+refresh()
+ns.Planner.plan = nil
+ns.Planner.Replan(false, false)
+while ns.Util.Step() do end
+check(ns.Planner.plan and not ns.Planner.plan.failed and #ns.Planner.plan.steps > 0, "Replan builds a route asynchronously: " .. tostring(ns.Planner.plan and ns.Planner.plan.failed))
+-- A crash inside async planning shows as a failure
+local realBuild2 = ns.Planner.Build
+ns.Planner.Build = function() ns.Util.Yield() error("boom") end
+ns.Planner.Replan(false, false)
+while ns.Util.Step() do end
+check(ns.Planner.plan.failed and ns.Planner.plan.failed:find("boom"), "async crash is shown as a failure")
+ns.Planner.Build = realBuild2
+GetTimePreciseSec = nil
+
+-- Out-levelled prerequisites are picked up to unlock a good quest
+completed = {}
+log = {}
+player.level = 10
+ns.SetMode("normal")
+refresh()
+local chain = ns.Filter.PrereqChain(41, 10)
+check(chain and #chain == 1 and chain[1] == 40, "grey prerequisite resolved for quest 41")
+check(ns.Filter.PrereqChain(43, 10) == nil, "wrong-race prerequisite gives no chain")
+check(not ns.Filter.assumeDone[40], "chain resolution leaves no assumed quests behind")
+local okNow = ns.Filter.Check(41, 10)
+check(not okNow, "quest 41 itself is still blocked")
+local pplan = ns.Planner.Build()
+local pick40, pick41
+for i, st in ipairs(pplan.steps) do
+    if st.kind == "pickup" and st.quest == 40 then pick40 = i end
+    if st.kind == "pickup" and st.quest == 41 then pick41 = i end
+end
+check(pick40 and pick41 and pick40 < pick41, "prerequisite is picked up before the quest it unlocks")
+check(pick40 and ns.Planner.Describe(pplan.steps[pick40]):find("unlocks The Follow Up"), "prerequisite step says what it unlocks")
+check(pplan.prereqChosen == 1, "the chain is counted in the plan")
+ns.Planner.plan = pplan
+local kplan = ns.Planner.Build()
+local k40, k41
+for i, st in ipairs(kplan.steps) do
+    if st.kind == "pickup" and st.quest == 40 then k40 = i end
+    if st.kind == "pickup" and st.quest == 41 then k41 = i end
+end
+check(k40 and k41 and k40 < k41, "a kept route still has the chain in order")
+ns.Planner.plan = nil
+ns.profile.prereqChains = false
+local nplan = ns.Planner.Build()
+local has40 = false
+for _, st in ipairs(nplan.steps) do if st.quest == 40 then has40 = true end end
+check(not has40, "setting off: no grey prerequisites")
+ns.profile.prereqChains = true
+ns.SetMode("hardcore")
+player.level = 12
+refresh()
+local hplan = ns.Planner.Build()
+local h40 = false
+for _, st in ipairs(hplan.steps) do if st.quest == 40 then h40 = true end end
+check(h40, "hardcore also picks up the grey prerequisite")
+ns.SetMode("normal")
+player.level = 10
+
+-- A turn-in left behind without its pickup is dropped
+do
+    local S = ns.State
+    local savedActive, savedCount = S.active, S.activeCount
+    S.active, S.activeCount = { [1] = { complete = true, objectives = {} } }, 1
+    local steps = {
+        { quest = 1, kind = "turnin" },
+        { quest = 647, kind = "turnin" },
+        { quest = 5, kind = "pickup" }, { quest = 5, kind = "turnin" },
+        { quest = -6, kind = "petgrind" },
+    }
+    local n = ns.Planner.DropOrphans(steps)
+    check(n == 1 and #steps == 4 and steps[2].quest == 5, "orphan turn-in dropped, others kept")
+    check(ns.char.lastOrphan and ns.char.lastOrphan.quest == 647, "orphan noted for /ws diag")
+    S.active, S.activeCount = {}, 0
+    local steps2 = { { quest = 9, kind = "turnin" } }
+    check(ns.Planner.DropOrphans(steps2) == 0, "nothing dropped while the log is empty")
+    S.active, S.activeCount = savedActive, savedCount
+    ns.char.lastOrphan = nil
+end
+
+-- Timed quests
+do
+    local S = ns.State
+    local savedActive, savedCount, savedLog = S.active, S.activeCount, C_QuestLog.GetQuestTimers
+    S.active, S.activeCount = { [1] = { objectives = {} }, [2] = { objectives = {} } }, 2
+    C_QuestLog.GetQuestTimers = function() return { { questID = 2, questTimer = 600 } } end
+    S.RefreshTimers()
+    check(S.TimeLeft(2) and S.TimeLeft(2) > 599, "timer read for quest 2")
+    check(ns.harvest.timed and ns.harvest.timed[2] == 600, "timed quest remembered")
+    local steps = {
+        { quest = 1, kind = "objective", index = 1, work = 30 }, { quest = 7, kind = "pickup", work = 5 },
+        { quest = 2, kind = "objective", index = 1, work = 60 }, { quest = 1, kind = "turnin", work = 5 },
+        { quest = 2, kind = "turnin", work = 5 }, { quest = 7, kind = "turnin", work = 5 },
+    }
+    ns.Planner.GroupTimed(steps)
+    check(steps[1].quest == 2 and steps[2].quest == 2 and steps[2].kind == "turnin", "running timed quest goes first")
+    -- Known timed quest not accepted yet: its steps follow the pickup directly
+    ns.harvest.timed[7] = 900
+    local steps2 = {
+        { quest = 7, kind = "pickup", work = 5 }, { quest = 1, kind = "objective", index = 1, work = 30 },
+        { quest = 7, kind = "objective", index = 1, work = 60 }, { quest = 1, kind = "turnin", work = 5 },
+        { quest = 7, kind = "turnin", work = 5 },
+    }
+    C_QuestLog.GetQuestTimers = function() return {} end
+    S.RefreshTimers()
+    ns.Planner.GroupTimed(steps2)
+    check(steps2[1].quest == 7 and steps2[2].quest == 7 and steps2[3].quest == 7, "timed quest kept together after its pickup")
+    check(steps2[4].quest == 1 and steps2[4].kind == "objective", "other quests follow in order")
+    check(ns.UI.Clock(605) == "10:05" and ns.UI.Clock(3725) == "1:02:05", "clock format")
+    C_QuestLog.GetQuestTimers = function() return { { questID = 2, questTimer = 30 } } end
+    S.RefreshTimers()
+    ns.Planner.plan = { steps = { { quest = 2, kind = "objective", work = 60 } } }
+    check(ns.UI.TimerLine({ quest = 2 }):find("ff5050"), "timer shows red when the steps left run longer")
+    ns.Planner.plan = nil
+    ns.harvest.timed[2], ns.harvest.timed[7] = nil, nil
+    C_QuestLog.GetQuestTimers = savedLog
+    S.active, S.activeCount = savedActive, savedCount
+    S.RefreshTimers()
+end
+
+-- Zone cleanup
+do
+    completed = { [40] = true }
+    log = {}
+    player.level = 15
+    ns.SetMode("normal")
+    refresh()
+    ns.profile.cleanupGroup = false
+    ns.char.cleanup = { area = 14 }
+    ns.Planner.plan = nil
+    local cplan = ns.Planner.Build()
+    local c = cplan.cleanup
+    check(c and c.area == 14, "cleanup plan for Durotar")
+    local inRoute = cplan.quests
+    check(inRoute[5], "cleanup includes grey quests")
+    check(inRoute[1] and inRoute[3], "cleanup includes a chain")
+    check(not inRoute[2], "elite quest left out with the toggle off")
+    check(not inRoute[4], "other race's quest left out")
+    local skippedIds = {}
+    for _, e in ipairs(c.skipped) do skippedIds[e.id] = e.why end
+    check(skippedIds[2] == "elite", "elite quest listed as skipped")
+    check(c.done >= 1 and c.total > c.done, "zone progress counted: " .. c.done .. "/" .. c.total)
+    local p1, p3
+    for i, st in ipairs(cplan.steps) do
+        if st.kind == "turnin" and st.quest == 1 then p1 = i end
+        if st.kind == "pickup" and st.quest == 3 then p3 = i end
+    end
+    check(p1 and p3 and p1 < p3, "follow-up picked up after its earlier quest is handed in")
+    ns.profile.cleanupGroup = true
+    local gplan = ns.Planner.Build()
+    check(gplan.quests[2], "elite quest joins with the toggle on")
+    ns.profile.cleanupGroup = false
+    -- Elite and dungeon are separate choices
+    ns.Cleanup.SetFlag("elite", true)
+    ns.Cleanup.SetFlag("dungeon", false)
+    local eplan = ns.Planner.Build()
+    local dungeonOut = false
+    for _, e in ipairs(eplan.cleanup.skipped) do if e.why == "dungeon" then dungeonOut = true end end
+    check(eplan.quests[2] and dungeonOut, "elite in, dungeon out")
+    ns.Cleanup.SetFlag("elite", false)
+    -- Order stays when the route is rebuilt
+    ns.Planner.plan = cplan
+    local again = ns.Planner.Build()
+    local same = true
+    for i = 1, math.min(5, #cplan.steps) do
+        if not again.steps[i] or again.steps[i].quest ~= cplan.steps[i].quest or again.steps[i].kind ~= cplan.steps[i].kind then same = false end
+    end
+    check(same, "cleanup route keeps its order on rebuild")
+    check(ns.Filter.cleanup == nil, "cleanup filter cleared after building")
+    check(ns.Cleanup.FindZone("durot") == 14, "zone found by name")
+    check(pcall(ns.Panels.render.cleanup), "cleanup tab renders")
+    check(pcall(ns.HandleCommand, "diag"), "/ws diag runs during cleanup")
+    ns.char.cleanup = nil
+    ns.Planner.plan = nil
+    local normal = ns.Planner.Build()
+    check(not normal.cleanup and not normal.quests[5], "back to leveling: grey quest not routed")
+    completed = {}
+    player.level = 10
+    refresh()
+end
+
+-- Kills to level
+do
+    local K = ns.Kills
+    check(K.KillsFor(1000, 100, 0) == 10, "kills with no rested")
+    check(K.KillsFor(1000, 100, 1000) == 5, "rested covers the whole level: half the kills")
+    check(K.KillsFor(1000, 100, 200) == 8, "rested covers part: 2 doubled kills then 6")
+    check(K.BaseOf(200, 500) == 100 and K.BaseOf(150, 50) == 100 and K.BaseOf(100, 0) == 100, "base XP from a rested kill")
+    local xp, inCombat, restedPool = 1000, true, 0
+    local oldXP, oldLock, oldExh = UnitXP, InCombatLockdown, GetXPExhaustion
+    UnitXP = function() return xp end
+    UnitXPMax = function() return 5000 end
+    InCombatLockdown = function() return inCombat end
+    GetXPExhaustion = function() return restedPool end
+    ns.Fire("PLAYER_ENTERING_WORLD")
+    xp = 1200
+    ns.Fire("PLAYER_XP_UPDATE")
+    check(ns.char.lastKill and ns.char.lastKill.base == 200, "kill XP measured")
+    local row = K.PlayerRow()
+    check(row.kills == 19 and math.abs(row.frac - 0.24) < 0.001, "you: 19 kills to level, bar at 24%")
+    -- A quest turn-in is not a kill
+    ns.Fire("QUEST_TURNED_IN", 99, 900)
+    xp = 2100
+    ns.Fire("PLAYER_XP_UPDATE")
+    check(ns.char.lastKill.base == 200, "turn-in XP does not count as a kill")
+    -- Out of combat XP (exploration) is not a kill
+    inCombat = false
+    xp = 2150
+    ns.Fire("PLAYER_XP_UPDATE")
+    check(ns.char.lastKill.base == 200, "XP out of combat does not count")
+    -- Pet
+    local petXP = { 300, 1000 }
+    GetPetExperience = function() return petXP[1], petXP[2] end
+    local oldExists = UnitExists
+    UnitExists = function(u) return u == "pet" end
+    player.petLevel = 7
+    ns.Fire("UNIT_PET", "player")
+    petXP[1] = 350
+    ns.Fire("UNIT_PET_EXPERIENCE", "player")
+    local prow = K.PetRow()
+    check(prow and prow.kills == 13 and prow.frac == 0.35, "pet: 13 kills to its next level")
+    -- Pet at your level: no kill count until it shows XP still comes in
+    local oldLevel = ns.State.level
+    ns.State.level = 7
+    ns.char.lastPetKill = nil
+    local capped = K.PetRow()
+    check(capped and not capped.kills and capped.killsText and capped.killsText:find("waits for you")
+        and capped.note:find("levels again after you do"), "pet at your level waits, no kill a mob")
+    petXP[1] = 400
+    ns.Fire("UNIT_PET_EXPERIENCE", "player")
+    local filling = K.PetRow()
+    check(filling and filling.kills == 12 and filling.note:find("50 pet xp a kill"), "pet at your level still filling: kills to fill the bar")
+    ns.State.level = oldLevel
+    -- Pace row and panel layout
+    ns.Planner.plan = { steps = {}, seconds = 3600, xp = 14000 }
+    local rate = K.RateRow()
+    check(rate and rate.right == "~14k xp/h" and rate.label:find("in ~13m"), "pace row: " .. tostring(rate and rate.label))
+    check(pcall(K.Refresh), "kills panel refreshes")
+    ns.Planner.plan = nil
+    UnitExists, GetPetExperience, player.petLevel = oldExists, nil, nil
+    UnitXP, InCombatLockdown, GetXPExhaustion = oldXP, oldLock, oldExh
+    UnitXPMax = function() return 1000 end
+    ns.char.lastKill, ns.char.lastPetKill = nil, nil
+end
+
+-- High-level quests in the log wait until you catch up (normal mode)
+do
+    log = { [7] = { level = 12, objectives = { { finished = false, numFulfilled = 2, numRequired = 8, type = "monster" } } } }
+    completed = {}
+    player.level = 6
+    ns.SetMode("normal")
+    refresh()
+    local ok, why = ns.Filter.Check(7, 6)
+    check(not ok and why:find("waits for level 10"), "in-progress quest 6 levels up waits: " .. tostring(why))
+    local plan = ns.Planner.Build()
+    check(not plan.quests[7], "waiting quest left out of the route")
+    local w = ns.Filter.WaitingInLog(6)
+    check(#w == 1 and w[1].opens == 10, "waiting quest listed for the Why tab")
+    log[7].complete = true
+    refresh()
+    check(ns.Filter.Check(7, 6), "a finished high-level quest can still be handed in")
+    player.level = 10
+    log[7].complete = nil
+    refresh()
+    check(ns.Filter.Check(7, 10), "the quest joins the route once you reach its window")
+    log = {}
+    refresh()
+end
+
+-- On the way: ground pickups for other quests near the path
+do
+    local S = ns.State
+    local savedActive, savedCount = S.active, S.activeCount
+    -- Quest 5's record gets an object objective for this test.
+    local rec5 = ns.Data.Get(5)
+    local savedObjs = rec5.objectives
+    rec5.objectives = { { kind = "object", id = 500, text = "Herb Pile", need = 3 } }
+    S.active = { [5] = { objectives = { { finished = false, have = 1, need = 3, text = "Herb Pile: 1/3" } } } }
+    S.activeCount = 1
+    local from = ns.Geo.FromArea(14, 50, 50)
+    local to = ns.Geo.FromArea(14, 52, 50)
+    local step = { quest = 1, kind = "objective", index = 1, point = to }
+    local found = ns.OnTheWay.Find(step, from, 2)
+    check(#found == 1 and found[1].text == "Herb Pile for Grey Errand" and found[1].have == 1 and found[1].need == 3,
+        "ground pickup for another quest on the way is listed")
+    local off = { quest = 1, kind = "objective", index = 1, point = ns.Geo.FromArea(14, 40, 20) }
+    check(#ns.OnTheWay.Find(off, ns.Geo.FromArea(14, 40, 50), 2) == 0, "pickups far from the path are not listed")
+    check(#ns.OnTheWay.Find({ quest = 5, kind = "objective", index = 1, point = to }, from, 2) == 0,
+        "the current step's own quest is not repeated")
+    S.active[5].objectives[1].finished = true
+    check(#ns.OnTheWay.Find(step, from, 2) == 0, "finished objectives are not listed")
+    rec5.objectives = savedObjs
+    S.active, S.activeCount = savedActive, savedCount
+end
+
+-- Secondary craft quests count; primary profession quests do not
+do
+    local rec5 = ns.Data.Get(5)
+    local savedSkill = rec5.skill
+    rec5.skill = { 185, 1 }
+    local ok = ns.Filter.Check(5, 3)
+    check(ok, "cooking quest allowed: everyone picks up secondaries")
+    rec5.skill = { 185, 50 }
+    local ok2, why2 = ns.Filter.Check(5, 3)
+    check(not ok2 and why2 == "Cooking 50 needed", "cooking quest above your skill waits: " .. tostring(why2))
+    rec5.skill = { 164, 1 }
+    local ok3, why3 = ns.Filter.Check(5, 3)
+    check(not ok3 and why3 == "profession quest", "primary profession quest left out")
+    rec5.skill = savedSkill
+end
+
+-- On the way: a cooking drop near the path, for a quest later in the route
+do
+    local S = ns.State
+    local savedActive, savedCount, savedPlan = S.active, S.activeCount, ns.Planner.plan
+    local rec8 = ns.Data.Get(8)          -- Tusks: collect 5 Tusks from Bristlebacks (202 at 60,40)
+    local savedSkill = rec8.skill
+    rec8.skill = { 185, 1 }
+    S.active, S.activeCount = { [99] = { objectives = {} } }, 1
+    ns.Planner.plan = { steps = {}, quests = { [8] = true } }
+    local savedCItem = C_Item
+    C_Item = setmetatable({ GetItemCount = function() return 2 end }, { __index = savedCItem })
+    local from = ns.Geo.FromArea(14, 58, 40)
+    local step = { quest = 1, kind = "objective", index = 1, point = ns.Geo.FromArea(14, 62, 40) }
+    local found = ns.OnTheWay.Find(step, from, 2)
+    check(#found == 1 and found[1].text:find("^Tusk from Bristleback for Tusks") and found[1].text:find("later")
+        and found[1].have == 2 and found[1].need == 5, "cooking drop for a later quest listed: " .. tostring(found[1] and found[1].text))
+    rec8.skill = savedSkill
+    check(#ns.OnTheWay.Find(step, from, 2) == 0, "mob drops for ordinary quests are not listed")
+    C_Item = savedCItem
+    S.active, S.activeCount, ns.Planner.plan = savedActive, savedCount, savedPlan
+end
+
+-- Dangerous class quests: ask now or later
+do
+    player.level = 10
+    refresh()
+    local DF = ns.Defer
+    local rec2 = ns.Data.Get(2)          -- elite quest
+    local savedClass, savedLevel = rec2.classQuest, rec2.level
+    rec2.classQuest, rec2.level = true, 13
+    ns.Danger.Invalidate()
+    local score = ns.Danger.Score(rec2, 10)
+    check(score >= DF.ASK_AT, "elite class quest 3 levels up counts as dangerous: " .. score)
+    check(DF.ShouldAsk(rec2, 10), "Waystride asks about it")
+    local shown
+    StaticPopupDialogs = {}
+    StaticPopup_Show = function(name, text, _, data) shown = { name = name, text = text, data = data } end
+    ns.Planner.plan = { steps = { { quest = 2, kind = "pickup" } }, quests = { [2] = true } }
+    DF.MaybeAsk()
+    check(shown and shown.name == "WAYSTRIDE_DANGER" and shown.text:find("class quest") and shown.data.id == 2,
+        "the now-or-later question pops up")
+    local safer = shown and shown.data.level
+    check(safer and safer > 10 and StaticPopupDialogs.WAYSTRIDE_DANGER.button2 == "Wait until " .. safer, "wait button names the level")
+    -- Wait
+    StaticPopupDialogs.WAYSTRIDE_DANGER.OnCancel(nil, shown.data, "clicked")
+    local okD, whyD = ns.Filter.Check(2, 10)
+    check(not okD and whyD == "deferred to level " .. safer, "deferred quest waits: " .. tostring(whyD))
+    check(not DF.ShouldAsk(rec2, 10), "no second question once decided")
+    -- Reassessed at each level-up: back as soon as the danger drops below High
+    local backAt
+    for l = 11, 20 do
+        if ns.Danger.Score(rec2, l) < DF.ASK_AT then backAt = l break end
+    end
+    check(DF.Reassess(10) == 0 and ns.char.deferred[2], "still deferred while dangerous")
+    check(DF.Reassess(backAt or safer) == 1 and not ns.char.deferred[2], "back in the route once the danger drops")
+    ns.char.dangerOk[2] = nil
+    DF.Defer(2, 99)
+    local hardDanger = ns.Danger.Score
+    ns.Danger.Score = function() return 80, {} end
+    check(DF.Reassess(12) == 0, "a quest that stays dangerous stays deferred")
+    ns.Danger.Score = hardDanger
+    ns.char.deferred[2] = nil
+    -- Do it now
+    StaticPopupDialogs.WAYSTRIDE_DANGER.OnAccept(nil, { id = 2 })
+    check(ns.char.dangerOk[2] and not DF.ShouldAsk(rec2, 10), "do it now is remembered")
+    ns.profile.askDangerous = "off"
+    ns.char.dangerOk[2] = nil
+    check(not DF.ShouldAsk(rec2, 10), "never asks when turned off")
+    ns.profile.askDangerous = "class"
+    rec2.classQuest = false
+    check(not DF.ShouldAsk(rec2, 10), "ordinary quests are not asked about by default")
+    ns.profile.askDangerous = "all"
+    check(DF.ShouldAsk(rec2, 10), "all quests when set")
+    ns.profile.askDangerous = "class"
+    -- Class chain focus
+    rec2.classQuest = true
+    ns.profile.classChainFocus = false
+    local plain = ns.Score.Value(rec2, 10)
+    ns.profile.classChainFocus = true
+    check(ns.Score.Value(rec2, 10) > plain * 2, "class chains get pushed to the front")
+    -- The card shows a "Wait until" button for the dangerous step
+    ns.char.deferred, ns.char.dangerOk = {}, {}
+    ns.profile.uiShown = true
+    ns.Planner.plan = { steps = { { quest = 2, kind = "pickup", point = ns.Geo.PlayerPoint() } }, quests = { [2] = true }, seconds = 60, xp = 0 }
+    ns.UI.Refresh()
+    local btn = ns.UI.DeferButton
+    check(btn.quest == 2 and btn.caption and btn.caption:find("^Wait until %d+"), "card shows the Wait until button: " .. tostring(btn.caption))
+    ns.UI.DeferClick(btn, "LeftButton")
+    check(ns.char.deferred[2] == btn.level, "the button defers the quest")
+    ns.char.deferred[2] = nil
+    btn.quest = 2
+    ns.UI.DeferClick(btn, "RightButton")
+    check(ns.char.dangerOk[2], "right-click keeps it")
+    ns.Planner.plan = { steps = { { quest = 2, kind = "pickup", point = ns.Geo.PlayerPoint() } }, quests = { [2] = true }, seconds = 60, xp = 0 }
+    ns.UI.Refresh()
+    check(type(btn.quest) ~= "number", "button gone once kept")
+    ns.Planner.plan = nil
+    rec2.classQuest, rec2.level = savedClass, savedLevel
+    ns.Danger.Invalidate()
+    ns.char.deferred, ns.char.dangerOk = {}, {}
+    StaticPopupDialogs, StaticPopup_Show = nil, nil
+    ns.Planner.plan = nil
+end
+
+-- Hidden health and mana: the game fades the rest labels in from a curve
+do
+    local oldH, oldP, oldHP, oldPP, oldCU = UnitHealth, UnitPower, UnitHealthPercent, UnitPowerPercent, C_CurveUtil
+    UnitHealth = function() return nil end
+    UnitPower = function() return nil end
+    local points = {}
+    C_CurveUtil = { CreateCurve = function()
+        local c = { pts = {} }
+        function c:AddPoint(x, y) self.pts[#self.pts + 1] = { x, y } end
+        function c:Eval(v) local out = self.pts[1][2] for _, p in ipairs(self.pts) do if v >= p[1] then out = p[2] end end return out end
+        return c
+    end }
+    UnitHealthPercent = function(_, _, curve) return curve:Eval(0.5) end
+    UnitPowerPercent = function(_, _, _, curve) return curve:Eval(0.9) end
+    ns.UI.RestNeed()
+    check(ns.UI.restDisplay == "health and mana", "rest labels set by the game when numbers are hidden: " .. tostring(ns.UI.restDisplay))
+    UnitHealth, UnitPower, UnitHealthPercent, UnitPowerPercent, C_CurveUtil = oldH, oldP, oldHP, oldPP, oldCU
+    ns.UI.RestNeed()
+end
+
+-- Item info moved to C_Item on the newer client
+do
+    local oldG = GetItemInfo
+    local saved = C_Item
+    C_Item = setmetatable({ GetItemInfo = oldG }, { __index = saved })
+    GetItemInfo = nil
+    local idx, why = ns.AutoQuest.ChooseReward(2, function(i) return i == 1 and "bow" or "bow" end)
+    check(why ~= nil, "reward choice works with C_Item.GetItemInfo only")
+    GetItemInfo = oldG
+    C_Item = saved
+end
+
+-- /ws report: step, why, log and diagnosis in one copy window
+do
+    log = { [1] = { level = 8, objectives = { { finished = false, numFulfilled = 2, numRequired = 5, type = "monster", text = "Boar slain: 2/5" } } } }
+    completed = {}
+    refresh()
+    ns.Planner.plan = ns.Util.RunSync(function() return ns.Planner.Build() end)
+    local shownTitle, shownText
+    local real = ns.Share.ShowText
+    ns.Share.ShowText = function(title, text) shownTitle, shownText = title, text end
+    ns.HandleCommand("report")
+    ns.Share.ShowText = real
+    check(shownTitle and shownTitle:find("report"), "report opens in a copy window")
+    check(shownText and shownText:find("Current step and the next ones") and shownText:find("Quest log:")
+        and shownText:find("  1 ") and shownText:find("Diagnosis:") and shownText:find("Rest check"),
+        "report has the steps, the log and the diagnosis")
+    check(shownText and shownText:find("%[kind %a+, quest %d+"), "steps carry kind and quest ID")
+    log = {}
+    refresh()
+end
+
+-- A quest giver that does not offer a routed quest
+do
+    log = {}
+    completed = {}
+    player.level = 10
+    refresh()
+    ns.Planner.plan = ns.Util.RunSync(function() return ns.Planner.Build() end)
+    local pick
+    for _, st in ipairs(ns.Planner.plan.steps) do
+        if st.kind == "pickup" and not st.after then pick = st break end
+    end
+    local rec = pick and ns.Data.Get(pick.quest)
+    local giver = rec and rec.start and rec.start.npc
+    check(giver ~= nil, "found a routed pickup with a giver")
+    if giver then
+        local n = ns.Offered.Seen(giver, {})
+        check(n >= 1, "missing quest noticed at its giver")
+        local ok, why = ns.Filter.Check(pick.quest, 10)
+        check(not ok and why == "the quest giver did not offer it", "set aside: " .. tostring(why))
+        check(ns.Filter.Check(pick.quest, 11), "tried again at the next level")
+        ns.char.notOffered = {}
+        check(ns.Offered.Seen(giver, { [pick.quest] = true }) == 0, "offered quests are kept")
+    end
+    ns.char.notOffered = {}
+    -- Class quests: one class only
+    local wide = { id = 1, objectives = {} }
+end
+
+-- Pausing the guidance
+do
+    local cleared = false
+    local realClear = ns.Nav.Clear
+    ns.Nav.Clear = function(...) cleared = true return realClear(...) end
+    ns.HandleCommand("pause")
+    check(ns.IsPaused() and cleared, "pause clears the arrow")
+    local took = false
+    C_TaxiMap = { GetAllTaxiNodes = function() return {} end }
+    TakeTaxiNode = function() took = true end
+    ns.Fire("TAXIMAP_OPENED")
+    check(not took, "no automatic flight while paused")
+    C_TaxiMap, TakeTaxiNode = nil, nil
+    cleared = false
+    ns.Nav.Refresh()
+    check(cleared, "arrow stays off while paused")
+    ns.HandleCommand("resume")
+    check(not ns.IsPaused(), "resume turns it back on")
+    ns.Nav.Clear = realClear
+end
+
+-- Holiday events (opt-in)
+do
+    local H = ns.Holiday
+    check(H.InWindow(20, 12, "15/12", "2/1") and H.InWindow(1, 1, "15/12", "2/1") and not H.InWindow(10, 12, "15/12", "2/1"),
+        "date windows across new year")
+    check(H.ByDate(20, 12, 2026)["Winter Veil"] and not H.ByDate(10, 6, 2026)["Winter Veil"], "Winter Veil by its usual dates")
+    check(H.ByDate(20, 2, 2026)["Lunar Festival"] and not H.ByDate(10, 2, 2026)["Lunar Festival"], "Lunar Festival by its yearly dates")
+    -- Calendar
+    local savedCal, savedDT = C_Calendar, C_DateAndTime
+    C_DateAndTime = { GetCurrentCalendarTime = function() return { monthDay = 20, month = 12, year = 2026 } end }
+    C_Calendar = { GetNumDayEvents = function() return 1 end,
+                   GetHolidayInfo = function() return { name = "Darkmoon Faire: Elwynn Forest" } end }
+    check(H.ReadCalendar() and H.calendar["Darkmoon Faire"], "Darkmoon Faire read from the calendar")
+    -- A calendar that fires its update event while being read must not loop
+    local depth = 0
+    C_Calendar.GetNumDayEvents = function()
+        depth = depth + 1
+        if depth < 50 then ns.Fire("CALENDAR_UPDATE_EVENT_LIST") end
+        return 1
+    end
+    check(pcall(H.ReadCalendar) and depth < 5, "no loop when the calendar updates while read (depth " .. depth .. ")")
+    C_Calendar.GetNumDayEvents = function() return 1 end
+    check(H.Active()["Darkmoon Faire"] and H.Active()["Winter Veil"], "calendar and usual dates together")
+    -- A Winter Veil quest: only with the setting on
+    local savedEntry = ns.HolidayData.quests[5]
+    ns.HolidayData.quests[5] = { "Winter Veil" }
+    player.level = 3
+    completed = {}
+    refresh()
+    ns.profile.holidayQuests = false
+    local ok1, why1 = ns.Filter.Check(5, 3)
+    check(not ok1 and why1 == "holiday", "holiday quest left out unless opted in")
+    ns.profile.holidayQuests = true
+    check(ns.Filter.Check(5, 3), "holiday quest planned while its event is on")
+    local boosted = ns.Score.Value(ns.Data.Get(5), 3)
+    ns.profile.holidayQuests = false
+    check(boosted > ns.Score.Value(ns.Data.Get(5), 3) + 1000, "holiday quests go first")
+    -- Present that opens on the 25th
+    ns.HolidayData.quests[5] = { "Winter Veil", "25/12", "2/1" }
+    ns.profile.holidayQuests = true
+    check(not ns.Filter.Check(5, 3), "Winter Veil present waits for the 25th")
+    ns.profile.holidayQuests = false
+    ns.HolidayData.quests[5] = savedEntry
+    C_Calendar, C_DateAndTime = savedCal, savedDT
+    H.calendar = nil
+    player.level = 10
+    refresh()
+end
+
+-- Another version of a quest in the log (same name, different ID)
+do
+    log = { [998] = { level = 5, title = "Boar Trouble", objectives = {} } }
+    completed = {}
+    player.level = 8
+    refresh()
+    local ok, why = ns.Filter.Check(1, 8)
+    check(not ok and why == "another version of this quest is in your log", "same-named quest in the log: " .. tostring(why))
+    log = {}
+    refresh()
+    check(ns.Filter.Check(1, 8), "offered again once that one is gone")
+    player.level = 10
+    refresh()
+end
+
+-- Focus on a zone or a quest
+do
+    log = {}
+    completed = {}
+    player.level = 10
+    refresh()
+    ns.char.focus = nil
+    ns.Planner.plan = ns.Util.RunSync(function() return ns.Planner.Build() end)
+    local avail = ns.Planner.plan.available
+    check(avail and #avail >= 1 and avail[1].count >= 1, "zones on offer are listed")
+    -- Focus on a zone the route does not use now: only its quests are planned
+    local target
+    for _, z in ipairs(avail) do target = z end
+    ns.char.focus = { area = target.area }
+    local fp = ns.Util.RunSync(function() return ns.Planner.Build() end)
+    local outside = 0
+    for _, st in ipairs(fp.steps) do
+        if st.quest and st.quest > 0 and st.point and st.point.area ~= target.area then
+            local rec = ns.Data.Get(st.quest)
+            local touches = false
+            for _, s2 in ipairs(fp.steps) do if s2.quest == st.quest and s2.point and s2.point.area == target.area then touches = true end end
+            if not touches then outside = outside + 1 end
+        end
+    end
+    check(outside == 0, "with a zone focus, quests elsewhere wait")
+    check(fp.focus and fp.focus.area == target.area, "plan carries the focus")
+    -- Focus on one quest: it goes first
+    local qid = target.quests[#target.quests]
+    ns.char.focus = { area = target.area, quest = qid }
+    local qp = ns.Util.RunSync(function() return ns.Planner.Build() end)
+    check(qp.steps[1] and qp.steps[1].quest == qid, "focused quest leads the route")
+    -- A zone with nothing left: focus clears itself
+    ns.char.focus = { area = 99999 }
+    local ep = ns.Util.RunSync(function() return ns.Planner.Build() end)
+    check(ep.focusEmpty, "an empty focus zone is noticed")
+    check(pcall(ns.Panels.render.focus), "focus tab renders")
+    -- The header menu builds, with focus and cleanup choices
+    local labels = {}
+    local function node()
+        local n = {}
+        function n:CreateTitle(t) labels[#labels + 1] = t end
+        function n:CreateDivider() end
+        function n:CreateButton(t, fn) labels[#labels + 1] = t; local c = node(); c.fn = fn; return c end
+        function n:CreateCheckbox(t) labels[#labels + 1] = t end
+        return n
+    end
+    MenuUtil = { CreateContextMenu = function(_, gen) gen(nil, node()) end }
+    ns.Planner.plan = ns.Util.RunSync(function() return ns.Planner.Build() end)
+    local okM, errM = pcall(ns.Focus.OpenMenu, {})
+    local all = table.concat(labels, "|")
+    check(okM and all:find("Clean up a zone") and all:find("Include elite quests") and all:find("Include dungeon and raid quests")
+        and all:find("Focus on "), "focus menu has focus and cleanup choices: " .. tostring(errM))
+    MenuUtil = nil
+    ns.char.focus = nil
+    local kind = ns.Focus.Find("durot")
+    check(kind == "zone", "zone found by name for /ws focus")
+end
+
+-- /ws diag opens a copy window
+do
+    local shownTitle, shownText
+    local real = ns.Share.ShowText
+    ns.Share.ShowText = function(title, text) shownTitle, shownText = title, text end
+    ns.HandleCommand("diag")
+    check(shownTitle and shownTitle:find("Ctrl%+C") and shownText and shownText:find("Rest check"), "diag opens in a copy window")
+    ns.Share.ShowText = real
+    check(pcall(ns.Share.ShowText, "t", "|cffff0000red|r text"), "copy window builds")
+end
+
+-- A job finishing can start another job in the same frame
+do
+    local U = ns.Util
+    local started = false
+    U.RunAsync("t1", function() return 1 end, function()
+        U.RunAsync("t2", function() return 2 end, function() started = true end)
+        U.RunAsync("t3", function() return 3 end)
+    end)
+    U.RunAsync("t4", function() return 4 end)
+    local ok, err = pcall(function() for _ = 1, 5 do U.Step() end end)
+    check(ok, "starting jobs from a callback does not break the runner: " .. tostring(err))
+    check(started, "the job started from a callback runs")
+end
+
+-- Rest warning
+do
+    local oldPower = UnitPower
+    UnitPower = function() return 30 end
+    check(ns.UI.RestNeed() == "mana", "low mana asks for a rest")
+    local line = ns.UI.InfoLine({ quest = 1, kind = "objective", index = 1 }) or ""
+    check(line:find("Rest first: mana 30%%"), "objective card says rest for mana: " .. line)
+    local tline = ns.UI.InfoLine({ quest = 1, kind = "turnin" }) or ""
+    check(tline:find("^|cff6fa8ffRest first: mana 30%%"), "rest warning leads the line on any step: " .. tline)
+    -- Hidden raw values: fall back to the percent function
+    local oldPow = UnitPower
+    UnitPower = function() return nil end
+    UnitPowerPercent = function() return 25 end
+    local f, how = ns.UI.Fraction("mana")
+    check(f == 0.25 and how == "percent", "mana read through UnitPowerPercent when values are hidden")
+    UnitPowerPercent = nil
+    UnitPower = oldPow
+    local refreshed = 0
+    local oldRefresh = ns.UI.Refresh
+    ns.UI.Refresh = function() refreshed = refreshed + 1 end
+    ns.Fire("PLAYER_REGEN_ENABLED")
+    check(refreshed == 1, "the card redraws after combat when a rest is needed")
+    ns.Fire("UNIT_POWER_UPDATE", "player")
+    check(refreshed == 1, "no redraw while the warning stays the same")
+    UnitPower = oldPower
+    ns.Fire("UNIT_POWER_UPDATE", "player")
+    check(refreshed == 2, "the card redraws once mana is back")
+    ns.UI.Refresh = oldRefresh
+end
+
+-- Zone exploration
+do
+    local Ex = ns.Explore
+    local realEx = ns.ExploreData
+    ns.ExploreData = { zones = { [1411] = {
+        { "1:1:256:256", 0.40, 0.40, 728, "Valley" }, { "2:2:256:256", 0.60, 0.60, 728, "Village" },
+        { "3:3:256:256", 0.55, 0.45, 728, "Crag" } } } }
+    local explored = { { offsetX = 1, offsetY = 1, textureWidth = 256, textureHeight = 256 } }
+    C_MapExplorationInfo = { GetExploredMapTextures = function() return explored end }
+    local m, t = Ex.Missing(1411)
+    check(#m == 2 and t == 3, "two of three areas left")
+    check(Ex.Here() == 1411 and Ex.FindZone("durot") == 1411, "zone found here and by name")
+    ns.char.focus = { area = 14 }
+    Ex.Start(1411)
+    check(ns.char.explore and ns.char.focus == nil, "exploring replaces the focus")
+    local plan = ns.Util.RunSync(function() return ns.Planner.Build() end)
+    check(#plan.steps == 2 and plan.steps[1].kind == "explore" and plan.explore.left == 2, "route walks the two areas left")
+    local names = plan.steps[1].action .. plan.steps[2].action
+    check(names:find("Village") and names:find("Crag") and not names:find("Valley"), "explored area left out: " .. names)
+    ns.Planner.plan = plan
+    local line = ns.UI.InfoLine(plan.steps[1]) or ""
+    check(line:find("2 of 3 areas left"), "card shows areas left: " .. line)
+    local firstKey = plan.steps[1].key
+    local a, b, c = firstKey:match("(%d+):(%d+):(%d+):(%d+)")
+    explored[#explored + 1] = { offsetX = tonumber(a), offsetY = tonumber(b), textureWidth = 256, textureHeight = 256 }
+    ns.Planner.Advance()
+    check(#ns.Planner.plan.steps == 1, "uncovered area drops from the route")
+    explored = { explored[1], explored[2], { offsetX = 2, offsetY = 2, textureWidth = 256, textureHeight = 256 },
+                 { offsetX = 3, offsetY = 3, textureWidth = 256, textureHeight = 256 } }
+    local done = ns.Util.RunSync(function() return ns.Planner.Build() end)
+    check(done.explore.left == 0 and #done.steps == 0, "fully explored zone has nothing left")
+    Ex.Stop(true)
+    check(ns.char.explore == nil, "exploration stops")
+    -- Commands and the menu
+    local okC = pcall(ns.Commands and ns.Commands.Run or SlashCmdList.WAYSTRIDE, "explore list")
+    check(okC, "/ws explore list runs")
+    check(pcall(ns.Panels.render.legacy), "legacy tab renders with exploration")
+    C_MapExplorationInfo = nil
+    ns.ExploreData = realEx
+end
+
+-- Recommended addons note
+do
+    local Ad = ns.Addons
+    local oldA = C_AddOns
+    local present = { LegacyForever = "off" }
+    C_AddOns = { IsAddOnLoaded = function(n) return present[n] == "on" end,
+                 DoesAddOnExist = function(n) return present[n] ~= nil end }
+    ns.profile.addonIgnore = {}
+    local printed = {}
+    local oldPrint = ns.Print
+    ns.Print = function(m) printed[#printed + 1] = m end
+    ns.profile.addonWarnings = true
+    Ad.Warn()
+    local all = table.concat(printed, "|")
+    check(all:find("Shortest Path Forever is not installed") and all:find("Legacy Forever is installed but turned off")
+        and all:find("addons warn off"), "login note names missing and disabled addons: " .. all)
+    printed = {}
+    SlashCmdList.WAYSTRIDE("addons ignore spf")
+    printed = {}
+    Ad.Warn()
+    all = table.concat(printed, "|")
+    check(not all:find("Shortest") and all:find("Legacy Forever"), "ignored addon left out: " .. all)
+    present.LegacyForever = "on"
+    printed = {}
+    Ad.Warn()
+    check(#printed == 0, "nothing to say when the rest are running")
+    SlashCmdList.WAYSTRIDE("addons ignore spf off")
+    SlashCmdList.WAYSTRIDE("addons warn off")
+    printed = {}
+    Ad.Warn()
+    check(#printed == 0 and not ns.profile.addonIgnore.spf, "opt-out silences the note")
+    printed = {}
+    SlashCmdList.WAYSTRIDE("addons")
+    check(table.concat(printed, "|"):find("Shortest Path Forever"), "/ws addons still lists them")
+    check(table.concat(printed, "|"):find("curseforge.com/wow/addons/shortest%-path%-forever"), "CurseForge link included")
+    local shown
+    local oldShow = ns.Share.ShowText
+    ns.Share.ShowText = function(t, body) shown = body end
+    SlashCmdList.WAYSTRIDE("addons")
+    check(shown and shown:find("curseforge.com/wow/addons/legacy%-forever"), "copy window lists the links")
+    check(shown and shown:find("Required") and shown:find("addons/questie") and shown:find("Optional")
+        and shown:find("addons/tomtom") and shown:find("addons/waypointui"), "window lists required and optional addons too")
+    ns.Share.ShowText = oldShow
+    ns.profile.addonWarnings = true
+    ns.Print = oldPrint
+    C_AddOns = oldA
+end
+
+-- Settings profiles per character
+do
+    local saveDB, saveProfile, saveName = WaystrideDB, ns.profile, ns.profileName
+    local oldUnitName, oldRealm = UnitName, GetRealmName
+    local who = "Raven"
+    UnitName = function() return who end
+    GetRealmName = function() return "Forever" end
+    -- Before profiles: one shared table. Each character starts from a copy of it.
+    WaystrideDB = { profile = { arrow = "tomtom", autoFlight = false } }
+    ns.Fire("ADDON_LOADED", "Waystride")
+    check(ns.profileName == "Raven - Forever" and ns.profile.arrow == "tomtom" and ns.profile.autoFlight == false
+        and ns.profile.runSpeed == 7, "first profile copies the old shared settings, defaults filled")
+    ns.profile.arrow = "spf"
+    who = "Nibbler"
+    ns.Fire("ADDON_LOADED", "Waystride")
+    check(ns.profileName == "Nibbler - Forever" and ns.profile.arrow == "tomtom", "second character has its own profile")
+    ns.profile.killsPanel = false
+    who = "Raven"
+    ns.Fire("ADDON_LOADED", "Waystride")
+    check(ns.profile.arrow == "spf", "first character keeps its own change")
+    -- Copy, share, new, reset, delete
+    check(ns.CopyProfile("Nibbler - Forever") and ns.profile.arrow == "tomtom" and ns.profile.killsPanel == false
+        and ns.profileName == "Raven - Forever", "copy brings another profile's settings in")
+    check(WaystrideDB.profiles["Nibbler - Forever"].arrow == "tomtom", "copy leaves the source alone")
+    ns.profile.arrow = "own"
+    check(WaystrideDB.profiles["Nibbler - Forever"].arrow == "tomtom", "copies are not linked")
+    check(ns.UseProfile("Nibbler - Forever") and ns.profileName == "Nibbler - Forever", "switch to another profile")
+    check(#ns.ProfileUsers("Nibbler - Forever") == 2, "two characters share it")
+    local ok, why = ns.DeleteProfile("Nibbler - Forever")
+    check(not ok and why:find("Nibbler"), "can't delete a profile another character is on")
+    check(ns.NewProfile("Hardcore") and ns.profileName == "Hardcore" and ns.profile.arrow == "tomtom", "new profile copies current settings")
+    ns.profile.arrow = "off"
+    ns.ResetProfile()
+    check(ns.profile.arrow == "auto" and ns.profileName == "Hardcore", "reset puts defaults back")
+    check(ns.DeleteProfile("Raven - Forever"), "an unused profile can be deleted")
+    check(ns.FindProfile("hard") == "Hardcore", "profiles found by part of the name")
+    -- Commands and the settings menu
+    local printed = {}
+    local oldPrint = ns.Print
+    ns.Print = function(m) printed[#printed + 1] = m end
+    SlashCmdList.WAYSTRIDE("profile list")
+    SlashCmdList.WAYSTRIDE("profile use nibbler")
+    ns.Print = oldPrint
+    check(table.concat(printed, "|"):find("Hardcore") and ns.profileName == "Nibbler - Forever", "/ws profile list and use")
+    local labels = {}
+    local function node()
+        local n = {}
+        function n:CreateTitle(t) labels[#labels + 1] = t end
+        function n:CreateButton(t) labels[#labels + 1] = t; return node() end
+        return n
+    end
+    MenuUtil = { CreateContextMenu = function(_, gen) gen(nil, node()) end }
+    check(pcall(ns.Settings.ProfileMenu, {}) and table.concat(labels, "|"):find("Copy settings from"), "profile menu builds")
+    MenuUtil = nil
+    -- Back to the test's own settings
+    UnitName, GetRealmName = oldUnitName, oldRealm
+    WaystrideDB, ns.profile, ns.profileName = saveDB, saveProfile, saveName
+end
+
+print(string.format("\n%d passed, %d failed", passes, failures))
+os.exit(failures == 0 and 0 or 1)

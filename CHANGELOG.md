@@ -1,0 +1,64 @@
+# Waystride changelog
+
+## 1.60.1-1
+
+First CurseForge release. Version numbers now follow the WoW Forever client: client version, then the release number for it.
+
+- `/ws addons` lists required, recommended and optional addons with their status and CurseForge links.
+
+Also in this release (it was 1.5.2 in testing):
+
+- Hardcore stays close to home. A quest more than 2 zones away now gives way to grinding near you, and the card says why. Change the limit with the "Hardcore: farthest quest, in zones" setting or `/ws hczones <n>`; 0 turns it off. Quests in your log, class chain quests and a focus you chose are never left out.
+- Grind spots now include Forever's own creatures (Zephras Isle and other new zones). Before, the grind finder skipped them.
+
+## 1.5.1
+
+- A finished quest in your log always gets its turn-in, in every mode.
+- Hardcore: in your race's own starting zone the quest level cap is your level instead of the level lead. Hardcore Skyborne no longer get sent off Zephras Isle for level 5 quests.
+
+## 1.5.0
+
+- Settings are per character. Each character has its own profile, starting as a copy of the settings you had before. The Profiles... button in settings (or `/ws profile`) switches to, copies, creates, resets or deletes profiles. Characters on the same profile share it.
+
+## 1.4.2
+
+- Kills panel: notes wrap and the panel grows to fit them.
+- Kills panel: a pet at your level shows "waits for you" instead of "kill a mob", or the kills to fill its bar if it still earns XP.
+
+## 1.4.1
+
+- At login, Waystride says when Shortest Path Forever or Legacy Forever is missing or turned off, with CurseForge links. `/ws addons` shows them in a window you can copy from. Turn the note off in settings or with `/ws addons warn off`, or for one addon with `/ws addons ignore <name>`.
+
+## 1.4.0
+
+- Zone exploration for Legacy completions: routes every map area of a zone you have not uncovered yet, in the shortest walk. From the focus menu, the Legacy tab or `/ws explore`.
+- Zone cleanup from the focus menu, for any zone, grey ones included.
+- Elite quests and dungeon/raid quests are now separate cleanup choices.
+
+## 1.3.0
+
+- Focus on a zone or a quest for a change of pace, from the new focus button in the header or `/ws focus`.
+
+## 1.2.x
+
+- Holiday event quests (opt-in), with level and date checks; the right version of each quest for WoW Forever.
+- Pause button to turn guidance off for a while.
+- Defer button on the step card for dangerous quests: "Wait until level N". Deferred quests come back at each level-up when the danger drops.
+
+## 1.1.x
+
+- Class chain focus (totem quests, druid forms and the like).
+- Secondary profession rank-ups (opt-in): where to buy the Expert books.
+- Items to pick up on the way for other quests, including crafting drops.
+- Quest givers that turn out not to offer a quest are set aside.
+- High-level quests in your log wait for your level in normal mode.
+- Rest warnings work with the Midnight client's hidden health and mana.
+- Copyable `/ws diag` window and `/ws report`.
+- Kills to level panel for you and your pet, with pace.
+- Zone cleanup for completionists.
+- Replan button. Timed quests go first and show their timer.
+- Hunter pet catch-up: grind spots where both you and your pet gain XP, quest mobs first.
+
+## 1.0.0
+
+- First release: dynamic routing from QuestieDB, hardcore mode, GPS arrow (Shortest Path Forever, TomTom, Waypoint UI or built in), auto flight, travel graph, danger ratings, Legacy perks, auto accept and turn-in, profession training and shopping, prerequisite chains.

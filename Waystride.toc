@@ -1,0 +1,60 @@
+## Interface: 16001
+## Title: Waystride
+## Notes: Dynamic leveling route planner for WoW Forever. Builds routes from your completed quests, level, race, class, faction and position.
+## Author: RavenDarq
+## Version: 1.60.1-1
+## OptionalDeps: QuestieDB, TomTom, Questie, ShortestPathForever, LegacyForever
+## SavedVariables: WaystrideDB, WaystrideHarvest
+## SavedVariablesPerCharacter: WaystrideCharDB
+## X-QuestieDB-Contract: 6
+## X-License: GPL-3.0-or-later
+## Category: Quests & Leveling
+## IconTexture: Interface\Icons\INV_Misc_Map_01
+## AddonCompartmentFunc: Waystride_OnAddonCompartmentClick
+## AddonCompartmentFuncOnEnter: Waystride_OnAddonCompartmentEnter
+## AddonCompartmentFuncOnLeave: Waystride_OnAddonCompartmentLeave
+
+Core.lua
+Util.lua
+Geo.lua
+Data\TravelData.lua
+Data\Holidays.lua
+Data\Explore.lua
+State.lua
+Harvester.lua
+Data.lua
+NpcIndex.lua
+Holiday.lua
+Filter.lua
+Score.lua
+Danger.lua
+Defer.lua
+Group.lua
+Rewards.lua
+Graph.lua
+Dungeons.lua
+Legacy.lua
+Professions.lua
+Shopping.lua
+Services.lua
+Gather.lua
+OnTheWay.lua
+Pet.lua
+Cleanup.lua
+Explore.lua
+Focus.lua
+Planner.lua
+Travel.lua
+SPF.lua
+Navigation.lua
+UI.lua
+KillsPanel.lua
+AutoQuest.lua
+Offered.lua
+ItemButton.lua
+MapPins.lua
+Panels.lua
+Share.lua
+Addons.lua
+Settings.lua
+Commands.lua
