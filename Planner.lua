@@ -85,6 +85,7 @@ local function makeStops(rec, level)
     end
     return stops
 end
+P.StopsFor = makeStops
 
 -- "Anywhere" stops (using a quest item) cost no travel and leave you where you were.
 local function routeTime(route, from, level)
@@ -253,6 +254,7 @@ function P.Build(opts)
     ns.Filter.cleanup = nil
     if ns.Explore and ns.Explore.Zone() then return P.BuildExplore() end
     if ns.Cleanup and ns.Cleanup.Area() then return P.BuildCleanup() end
+    if ns.Completionist and ns.Completionist.Active() then return P.BuildCompletionist(opts) end
     P.fresh = nil
     local S = ns.State
     local level = S.level
@@ -688,19 +690,7 @@ function P.Build(opts)
         setEtas(plan.steps, from, level)
     end
     plan.questSteps = questSteps
-    if ns.Pet then
-        local okPet, petStep = U.Try(ns.Pet.Step, start, plan.steps)
-        if okPet and petStep then
-            -- After any timed quest with its clock running, and training that comes first.
-            local at = P.AfterTimers(plan.steps)
-            if plan.steps[at] and ns.Services.LeadsRoute(plan.steps[at]) then at = at + 1 end
-            table.insert(plan.steps, at, petStep)
-            plan.seconds = plan.seconds + petStep.work
-            plan.xp = plan.xp + (petStep.playerXP or 0)
-            plan.pet = petStep
-            plan.petSeconds, plan.petXP = petStep.work, petStep.playerXP or 0
-        end
-    end
+    P.AddPet(plan, start)
     if questSteps == 0 then
         -- Nothing doable now. Find the next level where something opens up, and
         -- the best place to grind until then.
@@ -721,6 +711,21 @@ function P.Build(opts)
         end
     end
     return plan
+end
+
+-- A hunter pet that fell behind: its grind step goes near the front of the route.
+function P.AddPet(plan, start)
+    if not ns.Pet then return end
+    local okPet, petStep = U.Try(ns.Pet.Step, start, plan.steps)
+    if not okPet or not petStep then return end
+    -- After any timed quest with its clock running, and training that comes first.
+    local at = P.AfterTimers(plan.steps)
+    if plan.steps[at] and ns.Services.LeadsRoute(plan.steps[at]) then at = at + 1 end
+    table.insert(plan.steps, at, petStep)
+    plan.seconds = plan.seconds + petStep.work
+    plan.xp = plan.xp + (petStep.playerXP or 0)
+    plan.pet = petStep
+    plan.petSeconds, plan.petXP = petStep.work, petStep.playerXP or 0
 end
 
 local SENTENCE_VERBS = {
@@ -1037,7 +1042,7 @@ function P.Advance()
     if plan.steps[1] and not plan.steps[1].headSince then plan.steps[1].headSince = GetTime() end
     if moved then ns.Fire("WS_PLAN_UPDATED", plan) end
     -- Last area uncovered: the rebuild ends exploration and says so.
-    if moved and plan.explore and not plan.steps[1] then ns.Fire("WS_REPLAN", "explored") end
+    if moved and (plan.explore or plan.completionist) and not plan.steps[1] then ns.Fire("WS_REPLAN", "explored") end
 end
 
 -- Turn-in run: the fastest trip to hand in every completed quest in your log,
@@ -1072,15 +1077,18 @@ end
 -- not fit comes in after you hand some in. Follow-ups whose earlier quests are in
 -- the route join it in order, and quests that need earlier quests from elsewhere
 -- bring that chain along.
-function P.BuildCleanup()
+-- Completionist mode passes opts: area; start (where the route starts, when training
+-- leads it); explore (map area stops to fit in); holidays; keep (keep the last order).
+function P.BuildCleanup(opts)
+    opts = opts or {}
     local S, F, Cl = ns.State, ns.Filter, ns.Cleanup
     local level = S.level
-    local from = Geo.PlayerPoint()
-    P.from = from
+    P.from = Geo.PlayerPoint()
+    local from = opts.start or P.from
     local cap = S.logCap or ns.profile.maxQuestLog
-    local area = Cl.Area()
+    local area = opts.area or Cl.Area()
     wipe(F.assumeDone)
-    local scan = Cl.Scan(area, level)
+    local scan = Cl.Scan(area, level, opts.holidays)
 
     local route, chosen, xp, deferred = {}, {}, 0, 0
     local function afterFor(rec)
@@ -1122,7 +1130,10 @@ function P.BuildCleanup()
     -- Keep the order of the last cleanup route for quests still in it, so the
     -- route does not reshuffle every time it updates.
     local old = not P.fresh and P.plan and P.plan.cleanup and P.plan.cleanup.area == area and P.plan.steps
+    if opts.area and not opts.keep then old = nil end
     P.fresh = nil
+    local exploreStop = {}
+    for _, st in ipairs(opts.explore or {}) do exploreStop[st.key] = st end
     if old and #old > 0 then
         local doableSet = {}
         for _, id in ipairs(scan.doable) do doableSet[id] = true end
@@ -1137,7 +1148,9 @@ function P.BuildCleanup()
         local placed, kept = {}, {}
         for _, st in ipairs(old) do
             local list = st.quest and stopsOf[st.quest]
-            if list then
+            if st.kind == "explore" then
+                if exploreStop[st.key] then kept[#kept + 1] = exploreStop[st.key] end
+            elseif list then
                 for _, ns_ in ipairs(list) do
                     if not placed[ns_] and ns_.kind == st.kind and (ns_.kind ~= "objective" or ns_.index == st.index) then
                         placed[ns_] = true
@@ -1154,7 +1167,7 @@ function P.BuildCleanup()
             whole[q] = all
         end
         for _, s in ipairs(kept) do
-            if whole[s.quest] then route[#route + 1] = s end
+            if s.kind == "explore" or whole[s.quest] then route[#route + 1] = s end
         end
         if logFits(route, cap) then
             for q, ok in pairs(whole) do
@@ -1197,7 +1210,19 @@ function P.BuildCleanup()
         U.Yield()
     end
     F.cleanup = nil
-    route = relocate(route, from, level, cap)
+    -- Only the plan counts these as done; auto-accept and /ws why must not.
+    wipe(F.assumeDone)
+    -- Map areas to uncover fit in wherever they cost the least.
+    do
+        local inRoute = {}
+        for _, st in ipairs(route) do if st.kind == "explore" then inRoute[st.key] = true end end
+        for _, st in ipairs(opts.explore or {}) do
+            if not inRoute[st.key] then route = tryInsert(route, { st }, from, level) end
+            U.Yield()
+        end
+    end
+    -- Completionist mode replans all the time; a kept order stays as it is.
+    if not (opts.area and old and #old > 0) then route = relocate(route, from, level, cap) end
 
     local quests = {}
     for id in pairs(chosen) do quests[id] = true end
@@ -1206,6 +1231,102 @@ function P.BuildCleanup()
     if P.GroupTimed(plan.steps) then plan.seconds = routeTime(plan.steps, from, level) end
     P.DropOrphans(plan.steps)
     plan.questSteps = #plan.steps
+    return plan
+end
+
+-- Completionist mode: the zone being finished, quests and map areas together, with
+-- the usual training, vendor and pet stops. When the zone has nothing left for now,
+-- the next one is picked (ns.Completionist.Rank). When no zone has, the route grinds
+-- to the level where something opens.
+function P.BuildCompletionist(opts)
+    local S, Co = ns.State, ns.Completionist
+    local level = S.level
+    local from = Geo.PlayerPoint()
+    P.from = from
+    ns.Services.visitedMerchant = false
+    local trainStep
+    if ns.profile.trainFirst then
+        local okTrain, step = U.Try(ns.Services.TrainStep, from, level)
+        if okTrain then trainStep = step else ns.ReportError("class training", step) end
+    end
+    local start = trainStep and trainStep.point or from
+    local trainer = trainStep and trainStep.point.npc
+    -- When training comes due, the old order no longer fits.
+    local keep = opts and opts.keep and not (trainer and P.plan and P.plan.trainer ~= trainer)
+
+    local function build(area)
+        if not area then return nil end
+        local list, map, total, left = Co.MapAreas(area, level)
+        local plan = P.BuildCleanup({ area = area, start = start, keep = keep, holidays = ns.profile.holidayQuests,
+                                      explore = map and P.ExploreStops(map, list) or nil })
+        plan.areas = map and { map = map, total = total, left = left, now = #list } or nil
+        return #plan.steps > 0 and plan or nil, plan
+    end
+
+    local overview = Co.last
+    if not overview or overview.level ~= level or not keep then overview = Co.Overview(level) end
+    local area, back = Co.Area(), false
+    local tried = {}
+    -- The first zone is the one you stand in, when it has anything to do.
+    if not area and from and from.area then
+        local z = overview.zones[from.area]
+        if z and (z.now > 0 or z.areas > 0) then area = from.area end
+    end
+    local plan, empty = build(area)
+    if not plan then
+        if area then tried[area] = true end
+        overview = Co.Overview(level)
+        for _, z in ipairs(Co.Rank(overview, start, level)) do
+            if not tried[z.area] then
+                tried[z.area] = true
+                plan = build(z.area)
+                if plan then area, back = z.area, z.back break end
+            end
+        end
+    end
+    Co.Enter(plan and area or nil, back)
+
+    if not plan then
+        plan = { steps = {}, quests = {}, seconds = 0, xp = 0, level = level, candidates = 0, builtAt = time(),
+                 questSteps = 0, cleanup = empty and empty.cleanup or nil }
+    end
+    plan.completionist = { area = Co.Area(), opens = overview.opens }
+    plan.available = {}
+    for _, z in pairs(overview.zones) do
+        if z.now > 0 then plan.available[#plan.available + 1] = { area = z.area, count = z.now, xp = z.xp, quests = z.quests } end
+    end
+    table.sort(plan.available, function(a, b) return a.xp > b.xp end)
+
+    -- Stops besides quests: a failure here is reported and never costs the route.
+    local okSvc, withServices = U.Try(ns.Services.Add, plan.steps, start, level, function(r, stops) return tryInsert(r, stops, start, level) end)
+    if okSvc then plan.steps = withServices else ns.ReportError("extra stops", withServices) end
+    if trainStep then
+        plan.trainer = trainer
+        table.insert(plan.steps, 1, trainStep)
+    end
+    P.GroupTimed(plan.steps)
+    P.TrainFirst(plan.steps)
+    plan.seconds = routeTime(plan.steps, from, level)
+    setEtas(plan.steps, from, level)
+    P.AddPet(plan, start)
+
+    if plan.questSteps == 0 and level < (S.maxLevel or 60) then
+        local untilLevel = overview.opens or (level + 1)
+        plan.unlockLevel = untilLevel
+        -- Quests to do, yet none could be placed: the log has no room for them.
+        local noRoom = false
+        for a, z in pairs(overview.zones) do if z.now > 0 and not Co.EnemyHome(a) then noRoom = true end end
+        local okSpot, spot = U.Try(ns.Dungeons.GrindSpot, level, start)
+        if not okSpot then ns.ReportError("grind spot", spot) spot = nil end
+        if spot then
+            plan.grind = spot
+            plan.steps[#plan.steps + 1] = { quest = -5, kind = "grind", point = spot.point, work = 0, untilLevel = untilLevel,
+                title = "Grind to level " .. untilLevel,
+                action = string.format("Kill %s (level %d-%d)", tostring(spot.name), spot.min or 0, spot.max or 0),
+                why = noRoom and "Completionist: your quest log is full of quests that have to wait. Drop one to make room for quests you can do now."
+                    or "Completionist: everything you can safely do is done. More opens at level " .. untilLevel .. "." }
+        end
+    end
     return plan
 end
 
@@ -1268,6 +1389,24 @@ function P.OrderOpenPath(stops, from)
     return out
 end
 
+-- A stop for each map area to uncover.
+function P.ExploreStops(map, missing, warn)
+    local Ex = ns.Explore
+    local route = {}
+    for i, a in ipairs(missing) do
+        local p = Geo.FromUiMap(map, a.x * 100, a.y * 100)
+        if p then
+            p.area = Geo.AreaForUiMap(map)
+            route[#route + 1] = { quest = -100 - i, kind = "explore", point = p, work = 5, key = a.key, map = map,
+                                  title = "Explore " .. Ex.Name(map),
+                                  action = a.name and ("Discover " .. a.name) or "Uncover this part of the map",
+                                  areaName = a.name, warn = warn }
+        end
+        U.Yield()
+    end
+    return route
+end
+
 -- Zone exploration: every area of the zone you have not uncovered, in the order
 -- that walks them fastest from where you stand.
 function P.BuildExplore()
@@ -1279,20 +1418,7 @@ function P.BuildExplore()
     local map = Ex.Zone()
     local missing, total = Ex.Missing(map)
     local warn = Ex.DangerText(map, level)
-    local route = {}
-    for i, a in ipairs(missing) do
-        local p = Geo.FromUiMap(map, a.x * 100, a.y * 100)
-        if p then
-            p.area = Geo.AreaForUiMap(map)
-            local stop = { quest = -100 - i, kind = "explore", point = p, work = 5, key = a.key, map = map,
-                           title = "Explore " .. Ex.Name(map),
-                           action = a.name and ("Discover " .. a.name) or "Uncover this part of the map",
-                           areaName = a.name, warn = warn }
-            route[#route + 1] = stop
-        end
-        U.Yield()
-    end
-    route = P.OrderOpenPath(route, from)
+    local route = P.OrderOpenPath(P.ExploreStops(map, missing, warn), from)
     return { steps = route, quests = {}, seconds = routeTime(route, from, level), xp = 0, level = level,
              candidates = #route, builtAt = time(), questSteps = #route,
              explore = { map = map, total = total, left = #missing, warn = warn } }
@@ -1400,7 +1526,7 @@ function P.Replan(sync, keep)
             P.Replan()
             return
         end
-        if plan.cleanup and plan.cleanup.total > 0 and plan.cleanup.done >= plan.cleanup.total then
+        if plan.cleanup and not plan.completionist and plan.cleanup.total > 0 and plan.cleanup.done >= plan.cleanup.total then
             ns.Print(ns.Cleanup.Name(plan.cleanup.area) .. " is complete: every quest there is done.")
             ns.char.cleanup = nil
             P.Replan()

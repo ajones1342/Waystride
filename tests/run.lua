@@ -207,7 +207,7 @@ function GetLibQuestieDB() return Lib end
 
 -- Load the addon ------------------------------------------------------------------
 local ns = {}
-local files = { "Core", "Util", "Geo", "Data/TravelData", "Data/Holidays", "Data/Explore", "State", "Harvester", "Data", "NpcIndex", "Holiday", "Filter", "Score", "Danger", "Defer", "Group", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Gather", "OnTheWay", "Pet", "Cleanup", "Explore", "Focus", "Planner", "Travel", "SPF", "Navigation", "UI", "KillsPanel", "AutoQuest", "Offered", "ItemButton", "MapPins", "Panels", "Share", "Addons", "Settings", "Commands" }
+local files = { "Core", "Util", "Geo", "Data/TravelData", "Data/Holidays", "Data/Explore", "State", "Harvester", "Data", "NpcIndex", "Holiday", "Filter", "Score", "Danger", "Defer", "Group", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Gather", "OnTheWay", "Pet", "Cleanup", "Explore", "Focus", "Completionist", "Planner", "Travel", "SPF", "Navigation", "UI", "KillsPanel", "AutoQuest", "Offered", "ItemButton", "MapPins", "Panels", "Share", "Addons", "Settings", "Commands" }
 for _, f in ipairs(files) do
     local chunk = assert(loadfile(f .. ".lua"))
     chunk("Waystride", ns)
@@ -1935,6 +1935,168 @@ do
     check(pcall(ns.Panels.render.legacy), "legacy tab renders with exploration")
     C_MapExplorationInfo = nil
     ns.ExploreData = realEx
+end
+
+-- Completionist mode
+do
+    local Co = ns.Completionist
+    local realEx, realPrint = ns.ExploreData, ns.Print
+    local said = {}
+    ns.Print = function(m) said[#said + 1] = m end
+    local function build(keep)
+        local p = ns.Util.RunSync(function() return ns.Planner.Build({ keep = keep }) end)
+        ns.Planner.plan = p
+        return p
+    end
+    local function at(level, done, quests)
+        player.level, completed, log = level, {}, quests or {}
+        for _, id in ipairs(done) do completed[id] = true end
+        refresh()
+        ns.Danger.Invalidate()
+    end
+    local function starts(p)
+        local set = {}
+        for _, st in ipairs(p.steps) do if st.quest > 0 then set[st.quest] = true end end
+        return set
+    end
+    ns.SetMode("normal")
+    ns.char.cleanup, ns.char.focus, ns.char.explore, ns.char.completionist = nil, nil, nil, nil
+    ns.char.deferred, ns.char.dangerOk = {}, {}
+    ns.profile.cleanupElite, ns.profile.cleanupDungeon = false, false
+    ns.ExploreData = { zones = {} }
+    ns.Planner.plan = nil
+
+    at(10, {})
+    check(not build().completionist, "completionist: off by default")
+    Co.SetOn(true)
+    local p = build()
+    check(p.completionist and p.completionist.area == 14, "completionist: starts in the zone you stand in")
+    local q = starts(p)
+    check(q[1] and q[3] and q[5], "completionist: grey quests and chains are in")
+    check(not q[2], "completionist: elites stay out with the toggle off")
+    check(not q[11], "completionist: the next zone waits its turn")
+    -- Quest 7 (mobs at level 13) is High danger at 10 and not at 11.
+    check(Co.TooDangerous(ns.Data.Get(7), 10) and Co.ReturnLevel(ns.Data.Get(7), 10) == 11, "completionist: quest 7 comes back at 11")
+    check(not q[7], "completionist: a dangerous quest is not routed")
+    local listed
+    for _, e in ipairs(p.cleanup.later) do if e.id == 7 then listed = e end end
+    check(listed and listed.danger and listed.level == 11, "completionist: the dangerous quest is listed with its level")
+    check(select(2, ns.Filter.Check(7, 10, true)) == Co.TOO_DANGEROUS, "completionist: /ws why gives the reason")
+    ns.profile.autoAccept, ns.profile.autoAcceptOnlyRoute = true, true
+    ns.Planner.plan = nil
+    check(ns.AutoQuest.ShouldAccept(5) and not ns.AutoQuest.ShouldAccept(7), "completionist: accepts grey quests, not dangerous ones")
+    ns.char.dangerOk[7] = true
+    check(ns.Filter.Check(7, 10, true), "completionist: \"do it now\" overrides the wait")
+    ns.char.dangerOk[7] = nil
+    log[7] = { level = 12, complete = true, objectives = {} }
+    refresh()
+    check(starts(build())[7], "completionist: a finished dangerous quest is still handed in")
+
+    -- Durotar done but for the dangerous quest: on to Mulgore, then back for it.
+    local durotar = { 1, 3, 5, 6, 8, 10, 13, 40, 41, 90002 }
+    at(10, durotar)
+    said = {}
+    p = build(true)
+    check(p.completionist.area == 215 and starts(p)[11], "completionist: moves to the next zone, got " .. tostring(p.completionist.area))
+    check(table.concat(said, "|"):find("more opens there at level 11"), "completionist: says when to come back: " .. table.concat(said, "|"))
+    local back = Co.ComeBack()
+    check(back[1] and back[1].area == 14 and back[1].opens == 11, "completionist: Durotar is on the come-back list")
+    at(11, durotar)
+    p = build(true)
+    check(p.completionist.area == 215, "completionist: finishes the zone it is in first")
+    durotar[#durotar + 1] = 11
+    at(11, durotar)
+    said = {}
+    p = build(true)
+    check(p.completionist.area == 14 and starts(p)[7], "completionist: comes back for the dangerous quest")
+    check(table.concat(said, "|"):find("Back to "), "completionist: says it is going back")
+
+    -- A far zone with one quest ready and more opening soon waits behind a new zone.
+    do
+        local saved = ns.char.completionist.visited
+        ns.char.completionist.visited = { [14] = true }
+        local me = ns.Geo.FromArea(215, 40, 40)
+        local there = ns.Geo.FromArea(14, 52, 52)
+        local function first(now, opens)
+            return Co.Rank({ zones = { [14] = { area = 14, now = now, fresh = now, areas = 0, opens = opens, point = there },
+                                       [215] = { area = 215, now = 6, fresh = 6, areas = 0, point = me } } }, me, 11)[1].area
+        end
+        check(first(1, 12) == 215, "completionist: no long trip back for one quest while more opens soon")
+        check(first(5, 12) == 14, "completionist: goes back once a handful is ready")
+        check(first(1, nil) == 14 and first(1, 20) == 14, "completionist: goes back when nothing more opens soon")
+        ns.char.completionist.visited = saved
+        -- The other side's home zones: no exploring, and no quests before the cap.
+        local realFaction = ns.State.faction
+        ns.State.faction = "Alliance"
+        check(Co.EnemyHome(14) and #Co.MapAreas(14, 60) == 0, "completionist: enemy home zone is not explored")
+        local z = { zones = { [14] = { area = 14, now = 9, fresh = 9, areas = 0, point = there } } }
+        check(#Co.Rank(z, me, 11) == 0 and #Co.Rank(z, me, 60) == 1, "completionist: enemy home zone waits for the level cap")
+        ns.State.faction = realFaction
+        check(not Co.EnemyHome(14), "completionist: your own home zone is fine")
+    end
+
+    -- Everything safe is done: grind to the level where the dangerous quest opens.
+    at(10, durotar)
+    p = build(true)
+    check(p.completionist.area == nil and p.questSteps == 0 and p.unlockLevel == 11, "completionist: nothing safe left, opens at 11, got " .. tostring(p.unlockLevel))
+    check(not starts(p)[7], "completionist: the dangerous quest is not forced")
+    check(pcall(ns.UI.Refresh) and pcall(ns.Panels.render.cleanup), "completionist: card and tab render between zones")
+
+    -- Map areas join the zone's route, wait in zones above you, and can be left out.
+    ns.ExploreData = { zones = { [1411] = { { "1:1:256:256", 0.40, 0.40, 728, "Valley" }, { "2:2:256:256", 0.60, 0.60, 728, "Village" } } } }
+    local explored = {}
+    C_MapExplorationInfo = { GetExploredMapTextures = function() return explored end }
+    local realLevels = ns.Explore.Levels
+    ns.Explore.Levels = function() return 1, 10 end
+    local function areas(pl) local n, first = 0, nil for _, st in ipairs(pl.steps) do if st.kind == "explore" then n = n + 1 first = first or st end end return n, first end
+    at(10, {})
+    p = build()
+    check(areas(p) == 2 and starts(p)[1], "completionist: map areas and quests share the route")
+    local order = {}
+    for i, st in ipairs(p.steps) do order[i] = st.kind .. (st.key or st.quest) end
+    local again = build(true)
+    local same = #again.steps == #order
+    for i, st in ipairs(again.steps) do if order[i] ~= st.kind .. (st.key or st.quest) then same = false end end
+    check(same, "completionist: the order holds on an update")
+    check(pcall(ns.UI.Refresh) and pcall(ns.Panels.render.cleanup) and pcall(ns.HandleCommand, "diag"), "completionist: card, tab and diag render")
+    local _, first = areas(again)
+    ns.UI.Skip(first.quest)
+    check(areas(build()) == 1, "completionist: an area can be left out")
+    ns.HandleCommand("unskip all")
+    check(areas(build()) == 2, "completionist: and brought back")
+    at(10, durotar)
+    p = build()
+    check(p.completionist.area == 14 and areas(p) == 2, "completionist: a zone is not done until its map is")
+    ns.Explore.Levels = function() return 1, 20 end
+    p = build()
+    check(areas(p) == 0 and p.completionist.area == nil, "completionist: exploring a zone above you waits")
+    ns.Explore.Levels = function() return 1, 10 end
+    ns.profile.completionistExplore = false
+    check(areas(build()) == 0, "completionist: exploring can be turned off")
+    ns.profile.completionistExplore = true
+    ns.Explore.Levels = realLevels
+
+    -- Class training first still leads the route.
+    at(10, {})
+    ns.char.trainedLevel, ns.profile.trainFirst, ns.profile.trainStops = 0, true, true
+    local realTrain = ns.Services.TrainStep
+    ns.Services.TrainStep = function() return { quest = -1, kind = "train", point = ns.Geo.FromArea(14, 30, 30), work = 40, title = "Class training" } end
+    check(build().steps[1].kind == "train", "completionist: class training first leads the route")
+    ns.Services.TrainStep, ns.profile.trainFirst = realTrain, false
+
+    -- A focus takes over, then the mode picks up again.
+    ns.char.focus = { area = 14 }
+    check(not build().completionist and ns.Filter.Check(7, 10, true), "completionist: a focus takes over")
+    ns.char.focus = nil
+    check(build().completionist, "completionist: picks up after the focus")
+    ns.HandleCommand("completionist off")
+    check(not Co.On() and not build().completionist, "completionist: /ws completionist off")
+
+    ns.char.completionist = nil
+    C_MapExplorationInfo = nil
+    ns.ExploreData, ns.Print = realEx, realPrint
+    ns.Planner.plan = nil
+    at(10, {})
 end
 
 -- Recommended addons note

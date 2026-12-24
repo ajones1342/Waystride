@@ -139,17 +139,22 @@ function Ex.Stop(quiet)
     ns.Planner.Replan(false, false)
 end
 
+-- Does the route have map areas in it? Completionist mode mixes them with quests.
+function Ex.Following()
+    return Ex.Zone() ~= nil or (ns.Completionist ~= nil and ns.Completionist.Active())
+end
+
 -- A new area uncovered: step the route on.
 if CreateFrame then
     local ev = CreateFrame("Frame")
     if ev and ev.RegisterEvent and pcall(ev.RegisterEvent, ev, "MAP_EXPLORATION_UPDATED") then
         ev:SetScript("OnEvent", function()
-            if Ex.Zone() and ns.Planner.Advance then ns.Planner.Advance() end
+            if Ex.Following() and ns.Planner.Advance then ns.Planner.Advance() end
         end)
     end
 end
 ns.On("ZONE_CHANGED", function()
-    if Ex.Zone() and ns.Planner.Advance then ns.Planner.Advance() end
+    if Ex.Following() and ns.Planner.Advance then ns.Planner.Advance() end
 end)
 
 ns.loaded.Explore = true

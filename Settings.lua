@@ -216,6 +216,14 @@ cycler("Mode (this character)", { "normal", "hardcore" }, { "Normal", "|cffff505
     function() return ns.GetMode() end,
     function(v) ns.SetMode(v); changed(false) end,
     "Hardcore only routes quests well below your level and skips elites and dungeons. Set per character.")
+checkbox("Completionist mode (this character)", function() return ns.Completionist.On() end,
+    function(v) ns.Completionist.SetOn(v); changed(false) end,
+    "Finish every quest in a zone, grey ones too, then move to the next zone. A quest that is too dangerous waits, and the route comes back for it when it is safer. Slower than normal leveling.")
+checkbox("Completionist: explore each zone", function() return P().completionistExplore end,
+    function(v) P().completionistExplore = v; changed() end,
+    "Also uncover every map area of a zone before moving on. A zone above your level is explored when you come back to it.")
+stepper("Completionist: come back at danger", "completionistDanger", 20, 100, 5,
+    "Quests at or above this danger (0-100) wait until it drops as you level, or until you out-level them. 45 is where danger turns High.")
 cycler("Navigation", { "auto", "spf", "tomtom", "blizzard", "own", "off" },
     { "Auto", "Shortest Path", "TomTom", "Blizzard waypoint", "Waystride arrow", "Off" },
     function() return P().arrow end,
@@ -236,10 +244,10 @@ checkbox("Auto-select flight paths", function() return P().autoFlight end,
 checkbox("Warn when a recommended addon is missing", function() return P().addonWarnings end,
     function(v) P().addonWarnings = v end,
     "At login, say when Shortest Path Forever or Legacy Forever is not installed or turned off. /ws addons ignore <name> leaves out one.")
-checkbox("Zone cleanup: include elite quests", function() return ns.Cleanup.Flags().elite end,
-    function(v) ns.Cleanup.SetFlag("elite", v) end, "When cleaning up a zone, also route its elite quests. Bring a group.")
-checkbox("Zone cleanup: include dungeon and raid quests", function() return ns.Cleanup.Flags().dungeon end,
-    function(v) ns.Cleanup.SetFlag("dungeon", v) end, "When cleaning up a zone, also pick up the quests for its dungeons and raids.")
+checkbox("Cleanup, completionist: elite quests", function() return ns.Cleanup.Flags().elite end,
+    function(v) ns.Cleanup.SetFlag("elite", v) end, "Zone cleanup and completionist mode also route elite quests. Bring a group.")
+checkbox("Cleanup, completionist: dungeon and raid quests", function() return ns.Cleanup.Flags().dungeon end,
+    function(v) ns.Cleanup.SetFlag("dungeon", v) end, "Zone cleanup and completionist mode also pick up the quests for dungeons and raids.")
 stepper("On the way pickups within", "onTheWayYards", 0, 200, 20,
     "Under the step's objectives, list things to pick up off the ground for other quests in your log that lie this close to your way there. 0 turns it off.", " yd")
 checkbox("Holiday event quests", function() return P().holidayQuests end,
@@ -381,6 +389,7 @@ button("Replan now", 18, function()
 end, "Build a fresh route. Normally the route keeps its order and only adds or drops quests as you play.")
 button("Unskip all", 156, function()
     wipe(ns.char.skipped)
+    ns.Completionist.UnskipAreas()
     ns.Print("Skipped quests restored.")
     changed()
 end, "Bring back every quest you skipped with right-click.")

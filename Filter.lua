@@ -215,6 +215,10 @@ function F.Check(id, level, allowGrey)
                 return false, "in log, quest level " .. qLevel .. " (waits for level " .. (qLevel - ns.profile.maxAboveLevel) .. ")"
             end
         end
+        if ns.Completionist then
+            local fine, reason = ns.Completionist.Check(rec, level)
+            if not fine then return false, reason end
+        end
         return true, nil, rec
     end
 
@@ -268,6 +272,11 @@ function F.Check(id, level, allowGrey)
 
     local safe, reason = F.ModeCheck(rec, level)
     if not safe then return false, reason end
+    -- Completionist mode: too dangerous now, so the route comes back for it.
+    if ns.Completionist then
+        local fine, later = ns.Completionist.Check(rec, level)
+        if not fine then return false, later end
+    end
     return true, nil, rec
 end
 
@@ -423,7 +432,9 @@ end
 
 -- Why a quest is or is not being suggested. Used by /ws why <id>.
 function F.Explain(id)
-    local ok, reason = F.Check(id)
+    local ok, reason
+    if ns.Completionist and ns.Completionist.Active() then ok, reason = ns.Completionist.Wants(id)
+    else ok, reason = F.Check(id) end
     if ok then return "available" end
     return reason or "unknown"
 end

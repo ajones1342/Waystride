@@ -43,6 +43,7 @@ Pet.lua
 Cleanup.lua
 Explore.lua
 Focus.lua
+Completionist.lua
 Planner.lua
 Travel.lua
 SPF.lua

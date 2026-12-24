@@ -155,6 +155,18 @@ Elite quests and dungeon/raid quests are left out unless you add them. The two a
 
 The Cleanup tab shows the zone's progress (for example "Westfall: 12 of 55 quests done"), quests unlocked by earlier ones, quests that open at a higher level with the level they open at, elite and dungeon/raid quests, and anything that cannot be done right now with the reason, such as a starting item you do not have or an earlier quest that is out of reach.
 
+## Completionist mode
+
+Off by default, per character. Turn it on with "Completionist mode" in settings, in the focus menu, or with `/ws completionist on`. Waystride then finishes one zone at a time: every quest there this character can do, grey ones included, and every area of its map, in one route. When nothing is left there for now it picks the next zone by itself. It is slower than normal leveling, and leaves nothing behind. It starts in the zone you are standing in.
+
+**Dangerous quests wait.** A quest whose danger is High or worse at your level (45 or more; the "Completionist: come back at danger" setting) is left for later, even one already in your log, and the route comes back for it once its danger drops, once you out-level it, or at the level cap. Quests above your level wait the same way. A finished quest is always handed in, and "Do it now" on the danger prompt overrides the wait.
+
+**When it goes back.** It finishes the zone it is in first. A zone you left something in then comes first once five or more quests are ready there, or when nothing else opens there in the next three levels. Smaller returns compete with new zones on travel time, so you are not sent across the world for one quest every level. When everything safe is done everywhere, it grinds to the level where something opens.
+
+Elite quests, dungeon and raid quests, and holiday quests stay out until you turn on their settings; the first two are shared with zone cleanup. Exploring a zone waits while the zone is above your level, and "Completionist: explore each zone" turns it off. Right-click a map area you cannot reach to leave it out (`/ws unskip all` brings it back). In hardcore, zones farther than the zone limit go last. The other faction's home zones and cities are never explored, and the few quests you can do there wait until the level cap.
+
+Training, vendor and pet stops still come along, including Class training first. The session length does not shorten a completionist route. A focus, a one-off cleanup or an exploration takes over while it is on, and the mode picks up again after. The Cleanup tab shows the current zone's progress, what waits and until which level, and the zones to come back to; `/ws completionist` prints a summary.
+
 ## Zone exploration
 
 For Legacy completions. Exploration routes every area of one zone that you have not uncovered on the map yet, in the shortest walk from where you stand, and ends on its own once the zone is fully explored. Each step points at a spot inside the area ("Discover Crystal Lake") and drops off as soon as the game uncovers it on your map, so you do not have to reach the exact spot. The card shows how many areas are left, and the header shows "Exploring 4/12".
@@ -305,6 +317,7 @@ Recorded data overrides QuestieDB for the same quest. Forever quests missing fro
 | `/ws cleanup off` | Back to leveling |
 | `/ws cleanup elite on` or `off` | Include elite quests in the cleanup |
 | `/ws cleanup dungeon on` or `off` | Include dungeon and raid quests in the cleanup (`group` sets both) |
+| `/ws completionist on` or `off` | Finish every quest zone by zone, coming back for dangerous ones; `/ws completionist` shows progress |
 | `/ws explore here` or `/ws explore <zone>` | Uncover every map area of a zone, for Legacy |
 | `/ws explore list` | Zones with areas left to explore |
 | `/ws explore off` | Back to leveling |

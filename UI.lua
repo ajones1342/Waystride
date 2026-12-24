@@ -675,7 +675,7 @@ function UI.InfoLine(step)
     local level = ns.State.level
     if step.kind == "grind" and step.why then parts[#parts + 1] = "|cffffd040" .. step.why .. "|r" end
     if step.kind == "explore" then
-        local e = ns.Planner.plan and ns.Planner.plan.explore
+        local e = ns.Planner.plan and (ns.Planner.plan.explore or ns.Planner.plan.areas)
         if e then parts[#parts + 1] = string.format("%d of %d areas left", e.left, e.total) end
         if step.warn then parts[#parts + 1] = "|cffff8040" .. step.warn .. "|r" end
     end
@@ -834,6 +834,10 @@ function UI.Refresh()
         local c = cplan and cplan.cleanup
         mode = mode .. "  |cffd8b0ffCleanup|r" .. (c and string.format(" |cffaaaaaa%d/%d|r", c.done, c.total) or "")
     end
+    if ns.Completionist and ns.Completionist.Active() then
+        local c = cplan and cplan.completionist and cplan.completionist.area and cplan.cleanup
+        mode = mode .. "  |cffd8b0ffCompletionist|r" .. (c and string.format(" |cffaaaaaa%d/%d|r", c.done, c.total) or "")
+    end
     if ns.Explore and ns.Explore.Zone() then
         local e = cplan and cplan.explore
         mode = mode .. "  |cff66ccffExploring|r" .. (e and string.format(" |cffaaaaaa%d/%d|r", e.total - e.left, e.total) or "")
@@ -874,6 +878,8 @@ function UI.Refresh()
             questText:SetText("Planning failed")
         elseif not ns.Data.indexed then
             questText:SetText("Building quest index...")
+        elseif plan and plan.completionist then
+            questText:SetText(plan.unlockLevel and "Nothing safe left to do right now" or "Nothing left to do")
         elseif plan and plan.cleanup then
             questText:SetText("Nothing left to do here for now")
         elseif plan and plan.unlockLevel then
@@ -883,6 +889,9 @@ function UI.Refresh()
         end
         if plan and plan.failed then
             actionText:SetText("|cffff8080" .. plan.failed:sub(1, 160) .. "|r\nType /ws diag and send the result to the author.")
+        elseif plan and plan.completionist then
+            actionText:SetText(plan.unlockLevel and ("More opens at level " .. plan.unlockLevel .. ".")
+                or "Every quest and map area this mode can route is done. /ws cleanup shows what is in the way of the rest.")
         elseif plan and plan.cleanup then
             local c = plan.cleanup
             local soonest = c.later[1] and c.later[1].level
@@ -972,6 +981,18 @@ f:SetScript("OnUpdate", function(_, dt)
 end)
 
 function UI.Skip(questId)
+    -- Completionist mode: a map area you cannot reach can be left out.
+    local plan = ns.Planner.plan
+    if questId and questId < 0 and plan and plan.completionist then
+        for _, st in ipairs(plan.steps) do
+            if st.quest == questId and st.kind == "explore" then
+                ns.Completionist.SkipArea(st.map, st.key)
+                ns.Print("Leaving out " .. (st.areaName or "this map area") .. ". /ws unskip all brings it back.")
+                ns.Fire("WS_REPLAN", "skip")
+                return
+            end
+        end
+    end
     ns.char.skipped[questId] = true
     local rec = ns.Data.Get(questId)
     ns.Print("Skipping " .. (rec and rec.name or questId) .. ". /ws unskip " .. questId .. " to undo.")

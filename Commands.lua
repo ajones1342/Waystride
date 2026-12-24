@@ -18,6 +18,7 @@ local HELP = {
     "/ws report  the current step, why it was picked, your quest log and the diagnosis, ready to copy",
     "/ws defer [level]  wait on the current step's quest until a safer level; /ws undefer [all] brings it back",
     "/ws cleanup [here|zone name|off|elite on/off|dungeon on/off]  route every quest left in a zone",
+    "/ws completionist [on|off]  finish every quest zone by zone, coming back for dangerous ones; alone it shows progress",
     "/ws explore [here|zone name|list|off]  uncover every map area of a zone, for Legacy",
     "/ws addons [warn on|off|ignore <name> [off]]  recommended addons and the login note",
     "/ws profile [list|use <name>|copy <name>|new <name>|reset|delete <name>]  settings profiles (per character)",
@@ -60,7 +61,7 @@ local function setNumber(key, v, lo, hi)
 end
 
 local MODULES = { "Core", "Util", "Geo", "State", "Harvester", "Data", "NpcIndex", "Filter", "Score", "Danger", "Group",
-    "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Gather", "Planner", "Travel", "SPF", "Navigation", "UI", "AutoQuest", "ItemButton",
+    "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Gather", "Completionist", "Planner", "Travel", "SPF", "Navigation", "UI", "AutoQuest", "ItemButton",
     "MapPins", "Panels", "Share", "Settings", "Commands" }
 
 local function status()
@@ -157,6 +158,9 @@ local function diag(quiet)
         line(string.format("Zone cleanup: %s%s", ns.Cleanup.Name(),
             c and string.format(", %d/%d done, %d now, %d chains, %d later, %d elite/dungeon, %d blocked, %d over the log limit",
                 c.done, c.total, #c.doable, #c.chained, #c.later, #c.skipped, #c.blocked, plan.deferred or 0) or ""))
+    end
+    if ns.Completionist and ns.Completionist.On() then
+        line(ns.Completionist.Status() .. (ns.Completionist.Active() and "" or " Waiting for the focus, cleanup or exploration you started."))
     end
     if plan and plan.tooFar then
         line(string.format("Hardcore: %d quest(s) more than %d zones away left out for grinding nearby, e.g. %s",
@@ -412,6 +416,9 @@ function ns.HandleCommand(msg)
             Ad.Warn(true)
             if #Ad.Missing(true) == 0 then Ad.ShowWindow() end
         end
+    elseif cmd == "completionist" or cmd == "comp" then
+        if arg == "on" or arg == "off" then ns.Completionist.SetOn(arg == "on")
+        else ns.Print(ns.Completionist.Status()) end
     elseif cmd == "explore" then
         local Ex = ns.Explore
         if arg == "off" or arg == "stop" then
@@ -586,7 +593,9 @@ function ns.HandleCommand(msg)
         local id = tonumber(arg)
         if id then ns.UI.Skip(id) end
     elseif cmd == "unskip" then
-        if arg == "all" then wipe(ns.char.skipped)
+        if arg == "all" then
+            wipe(ns.char.skipped)
+            ns.Completionist.UnskipAreas()
         elseif tonumber(arg) then ns.char.skipped[tonumber(arg)] = nil end
         ns.Fire("WS_REPLAN", "unskip")
     elseif cmd == "why" then

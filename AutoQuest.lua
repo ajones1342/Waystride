@@ -43,6 +43,8 @@ function AQ.ShouldAccept(questId)
         -- Unknown to the database: fine to take in normal mode, your call in hardcore.
         return ns.GetMode() ~= "hardcore"
     end
+    -- Completionist mode wants grey quests too.
+    if ns.Completionist and ns.Completionist.Active() then return (ns.Completionist.Wants(questId)) end
     local ok = ns.Filter.Check(questId, ns.State.level)
     return ok and true or false
 end

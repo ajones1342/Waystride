@@ -27,7 +27,7 @@ end
 function Cl.SetFlag(which, on)
     Cl.Flags()
     if which == "elite" then ns.profile.cleanupElite = on else ns.profile.cleanupDungeon = on end
-    if Cl.Area() then ns.Fire("WS_REPLAN", "setting") end
+    if Cl.Area() or ns.Completionist.On() then ns.Fire("WS_REPLAN", "setting") end
 end
 
 -- The zone being cleaned up, or nil.
@@ -60,6 +60,24 @@ function Cl.Members(area)
     end
     table.sort(list)
     Cl.members[area] = list
+    return list
+end
+
+-- Holiday quests that belong to a zone. Only completionist mode asks for them, with
+-- the Holiday event quests setting on.
+Cl.holidayMembers = {}
+function Cl.HolidayMembers(area)
+    if Cl.holidayMembers[area] then return Cl.holidayMembers[area] end
+    local list = {}
+    for id, idx in pairs(ns.Data.index) do
+        if idx.holiday and not repeatable(id) then
+            local ok, rec = U.Try(ns.Data.Get, id)
+            if idx.zone == area or (ok and rec and rec.start and rec.start.area == area) then list[#list + 1] = id end
+        end
+        U.Yield()
+    end
+    table.sort(list)
+    Cl.holidayMembers[area] = list
     return list
 end
 
@@ -99,17 +117,24 @@ end
 --   later    { id, name, level } above your level for now
 --   skipped  { id, name, why } elite or dungeon/raid with the toggle off
 --   blocked  { id, name, why } anything else in the way
--- plus total and done counts for the zone.
-function Cl.Scan(area, level)
+-- plus total and done counts for the zone. withHolidays adds the zone's holiday quests.
+function Cl.Scan(area, level, withHolidays)
     local F, S = ns.Filter, ns.State
     level = level or S.level
     local out = { area = area, total = 0, done = 0, doable = {}, chained = {}, later = {}, skipped = {}, blocked = {} }
     -- No pcall around this loop: it yields, and a coroutine cannot yield through one.
     -- Each check is guarded on its own, and the planner clears F.cleanup before
     -- every normal build in case this stops halfway.
+    local ids = Cl.Members(area)
+    if withHolidays then
+        local all = {}
+        for _, id in ipairs(ids) do all[#all + 1] = id end
+        for _, id in ipairs(Cl.HolidayMembers(area)) do all[#all + 1] = id end
+        ids = all
+    end
     F.cleanup = Cl.Flags()
     do
-        for _, id in ipairs(Cl.Members(area)) do
+        for _, id in ipairs(ids) do
             local okC, ok, why = U.Try(F.Check, id, level, true)
             if not okC then
                 why, ok = "broken quest data", false
@@ -119,13 +144,16 @@ function Cl.Scan(area, level)
                 out.doable[#out.doable + 1] = id
             elseif why == "completed" or GONE[why] then
                 out.total, out.done = out.total + 1, out.done + 1
-            elseif NOT_MINE[why] or (why and why:find("^PvP")) or why == "profession quest" then
+            elseif NOT_MINE[why] or (why and (why:find("^PvP") or why:find("^another version of this holiday"))) or why == "profession quest" then
                 -- not this character's quest
             else
                 out.total = out.total + 1
                 local idx = ns.Data.index[id]
                 if why == "too low" then
                     out.later[#out.later + 1] = { id = id, name = nameOf(id), level = idx.minLevel }
+                elseif why == ns.Completionist.TOO_DANGEROUS then
+                    out.later[#out.later + 1] = { id = id, name = nameOf(id), danger = true,
+                                                  level = ns.Completionist.ReturnLevel(ns.Data.Get(id), level) }
                 elseif why and why:find("quest level") then
                     local q = tonumber(why:match("(%d+)")) or (idx.level or level)
                     local lead = ns.GetMode() == "hardcore" and ns.profile.safetyLead or -ns.profile.maxAboveLevel

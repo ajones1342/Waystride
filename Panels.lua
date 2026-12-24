@@ -368,7 +368,12 @@ end
 
 local function renderCleanup()
     local Cl = ns.Cleanup
+    local Co = ns.Completionist
+    local comp = Co.Active()
     local area = Cl.Area()
+    if comp then area = Co.Area() end
+    local stop = comp and { "Stop completionist", function() Co.SetOn(false); Pn.Refresh() end }
+        or { "Stop cleanup", function() Cl.Stop(); Pn.Refresh() end }
     local here = (ns.Geo.PlayerPoint() or {}).area
     local startHere = { "Clean up this zone", function() Cl.Start(here); Pn.Refresh() end }
     -- Cycles: none, elite, dungeon/raid, both.
@@ -382,6 +387,9 @@ local function renderCleanup()
         Cl.SetFlag("dungeon", d)
         Pn.Refresh()
     end }
+    if comp and not area then
+        return Co.Status(), stop, groupBtn
+    end
     if not area then
         return "Zone cleanup routes every quest left in one zone that this character can do, grey ones included, "
             .. "with chains in order, until the zone is finished. Elite and dungeon/raid quests join only with "
@@ -390,18 +398,26 @@ local function renderCleanup()
     end
     local plan = ns.Planner.plan
     local c = plan and plan.cleanup
-    if not c then return "Building the cleanup route for " .. Cl.Name(area) .. "...", { "Stop cleanup", function() Cl.Stop(); Pn.Refresh() end }, groupBtn end
+    if not c then return "Building the cleanup route for " .. Cl.Name(area) .. "...", stop, groupBtn end
     local lines = {}
     lines[#lines + 1] = string.format("|cffffd100%s|r: %d of %d quests done (%d%%).", Cl.Name(area), c.done, c.total,
         c.total > 0 and math.floor(c.done / c.total * 100) or 100)
     lines[#lines + 1] = string.format("In the route: %d quests%s, about %s.", (function() local n = 0 for _ in pairs(plan.quests or {}) do n = n + 1 end return n end)(),
         (plan.deferred or 0) > 0 and string.format(" (%d more once your log has room)", plan.deferred) or "", fmtTime(plan.seconds))
+    if comp and plan.areas then
+        lines[#lines + 1] = string.format("Map areas left: %d of %d%s.", plan.areas.left, plan.areas.total,
+            plan.areas.left > plan.areas.now and " (when you come back at a higher level)" or "")
+    end
     local function section(title, list, fmt)
         if #list == 0 then return end
         lines[#lines + 1] = ""
         lines[#lines + 1] = "|cffffd100" .. title .. "|r"
         for i = 1, math.min(#list, 25) do lines[#lines + 1] = fmt(list[i]) end
         if #list > 25 then lines[#lines + 1] = string.format("|cffaaaaaa...and %d more|r", #list - 25) end
+    end
+    if comp then
+        section("Zones to come back to", Co.ComeBack(), function(z)
+            return z.name .. ((z.now + z.areas > 0) and "  |cff4dff66ready|r" or string.format("  |cffaaaaaaat level %d|r", z.opens)) end)
     end
     local chainNames = {}
     for _, ch in ipairs(c.chained) do
@@ -410,12 +426,12 @@ local function renderCleanup()
     end
     section("Unlocked by earlier quests (done first, in order)", chainNames, function(e)
         return string.format("%s  |cffaaaaaa(%d earlier)|r", e.name, e.n) end)
-    section("Later", c.later, function(e) return string.format("%s  |cffaaaaaaat level %d|r", e.name, e.level or 0) end)
+    section("Later", c.later, function(e) return string.format("%s  |cffaaaaaaat level %d%s|r", e.name, e.level or 0, e.danger and ", too dangerous now" or "") end)
     section("Elite and dungeon/raid left out (the Extras button adds them)", c.skipped,
         function(e) return string.format("%s  |cffaaaaaa%s|r", e.name, e.why) end)
     section("Can't be done right now", c.blocked, function(e) return string.format("%s  |cffaaaaaa%s|r", e.name, e.why) end)
-    local a = { "Stop cleanup", function() Cl.Stop(); Pn.Refresh() end }
-    if here and here ~= area then a = startHere end
+    local a = stop
+    if not comp and here and here ~= area then a = startHere end
     return table.concat(lines, "\n"), a, groupBtn
 end
 
