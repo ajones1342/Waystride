@@ -1,5 +1,6 @@
 -- Services: stops the route needs besides quests.
---   Train: at even levels, a trip to your class trainer when you are close to one.
+--   Train: at even levels, a trip to your class trainer when you are close to one;
+--   with training first on, whenever training is due and at any distance.
 --   Vendor and repair: when bags are nearly full or gear is nearly broken.
 --   End of session: with a time budget set, the route ends at an innkeeper so you
 --   log out rested.
@@ -50,8 +51,18 @@ end
 
 function Sv.NeedsTraining(level)
     if not ns.profile.trainStops then return false end
-    if level < 4 or level % 2 ~= 0 then return false end
+    if level < 4 then return false end
+    if level % 2 ~= 0 then
+        -- Training first: spells missed at the last even level are still waiting.
+        if not ns.profile.trainFirst then return false end
+        level = level - 1
+    end
     return (ns.char.trainedLevel or 0) < level
+end
+
+-- Is this the class training stop, with training set to come first?
+function Sv.LeadsRoute(step)
+    return step.quest == Sv.TRAIN and ns.profile.trainFirst == true
 end
 
 function Sv.FreeSlots()
@@ -99,7 +110,8 @@ function Sv.Add(route, from, level, insertRaw)
         local p = Sv.NearestTrainer(anchor, level)
         if p then
             route = insert(route, { { quest = Sv.TRAIN, kind = "train", point = p, work = 40,
-                title = "Class training", action = "Train new spells with " .. tostring(p.name) } }, 2)
+                title = "Class training", action = "Train new spells with " .. tostring(p.name) } },
+                ns.profile.trainFirst and math.huge or 2)
         end
     end
     if ns.profile.vendorStops then

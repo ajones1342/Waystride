@@ -1,5 +1,9 @@
 # Waystride changelog
 
+## Unreleased
+
+- New setting, Class training first (Extra stops, off by default): when class training is due, the trainer is the first stop on the route, at any distance on your continent. Training missed at an even level still counts at the odd level after it.
+
 ## 1.60.1-1
 
 First CurseForge release. Version numbers now follow the WoW Forever client: client version, then the release number for it.

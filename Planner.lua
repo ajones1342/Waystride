@@ -101,6 +101,19 @@ local function routeTime(route, from, level)
     return t
 end
 
+-- Expected seconds for each step (travel to it plus its work), for accuracy tracking.
+local function setEtas(route, from, level)
+    local pos = from
+    for _, st in ipairs(route) do
+        local t = st.work
+        if not st.anywhere then
+            t = t + travel(pos, st.point, level)
+            pos = st.point
+        end
+        st.eta = t
+    end
+end
+
 local function pointBefore(route, pos, from)
     for j = pos - 1, 1, -1 do
         if not route[j].anywhere then return route[j].point end
@@ -629,18 +642,7 @@ function P.Build(opts)
     end
     total = routeTime(route, from, level)
 
-    -- Expected seconds for each step (travel to it plus its work), for accuracy tracking.
-    do
-        local pos = from
-        for _, st in ipairs(route) do
-            local t = st.work
-            if not st.anywhere then
-                t = t + travel(pos, st.point, level)
-                pos = st.point
-            end
-            st.eta = t
-        end
-    end
+    setEtas(route, from, level)
 
     local xp, quests = 0, {}
     for id, c in pairs(chosen) do
@@ -663,13 +665,17 @@ function P.Build(opts)
     local reordered = P.FocusClass(plan.steps)
     if P.GroupTimed(plan.steps) or reordered then plan.seconds = routeTime(plan.steps, from, level) end
     P.DropOrphans(plan.steps)
+    if P.TrainFirst(plan.steps) then
+        plan.seconds = routeTime(plan.steps, from, level)
+        setEtas(plan.steps, from, level)
+    end
     plan.questSteps = questSteps
     if ns.Pet then
         local okPet, petStep = U.Try(ns.Pet.Step, from, plan.steps)
         if okPet and petStep then
-            -- After any timed quest with its clock running.
-            local at = 1
-            while plan.steps[at] and plan.steps[at].quest and ns.State.timers[plan.steps[at].quest] do at = at + 1 end
+            -- After any timed quest with its clock running, and training that comes first.
+            local at = P.AfterTimers(plan.steps)
+            if plan.steps[at] and ns.Services.LeadsRoute(plan.steps[at]) then at = at + 1 end
             table.insert(plan.steps, at, petStep)
             plan.seconds = plan.seconds + petStep.work
             plan.xp = plan.xp + (petStep.playerXP or 0)
@@ -944,6 +950,27 @@ function P.GroupTimed(steps)
         end
     end
     return changed
+end
+
+-- Index of the first step that is not part of a timed quest with its clock running.
+function P.AfterTimers(steps)
+    local at = 1
+    while steps[at] and steps[at].quest and ns.State.timers[steps[at].quest] do at = at + 1 end
+    return at
+end
+
+-- Training first (opted in): the class training stop moves to the front of the
+-- route; only a timed quest with its clock running stays ahead of it.
+function P.TrainFirst(steps)
+    for i, st in ipairs(steps) do
+        if ns.Services.LeadsRoute(st) then
+            local at = P.AfterTimers(steps)
+            if i <= at then return false end
+            table.insert(steps, at, table.remove(steps, i))
+            return true
+        end
+    end
+    return false
 end
 
 -- Steps for a quest you do not have, with no pickup ahead of them in the route,

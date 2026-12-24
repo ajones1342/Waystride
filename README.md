@@ -222,6 +222,7 @@ A chain is ranked on the XP of every quest in it against the time all of them ta
 
 - Kill XP counts. Quests that make you kill things are worth the quest XP plus the kills, and rested XP doubles the kill part until it runs out.
 - At even levels, a stop at your class trainer is added where it costs the least time.
+- Turn on Class training first (Settings, Extra stops; off by default) to train before anything else when training is due, however far the trainer is on your continent. Training you missed at an even level still counts at the odd level after it. Only a timed quest with its clock running goes ahead of it.
 - When your bags are nearly full or your gear is nearly broken, a vendor or repair stop is added.
 - A session length (`/ws session <minutes>`) plans exactly that long, with everything handed in, and ends at an innkeeper so you log out rested.
 - Quests in your log whose reward is a gear upgrade (3 or more item levels over what you wear) rank higher and say "Gear upgrade".
@@ -242,7 +243,7 @@ Waystride keeps you supplied: food, water for mana users, arrows or bullets for 
 
 At any merchant it sells grey items, repairs, and buys back up to your targets, picking the best version for your level (Freshly Baked Bread at level 10, not Tough Hunk of Bread), without spending more than 25% of the gold you carry (a setting). A small panel beside the merchant window says what it did and lists gear upgrades sold there that your class should wear, each with a Buy button. Upgrades are never bought for you.
 
-Extra stops (training, learning, restocks) only join the route when they add 7 minutes or less; class training and running out of something completely get twice as long. Anything further away waits in the Professions tab until you are closer.
+Extra stops (training, learning, restocks) only join the route when they add 7 minutes or less; class training and running out of something completely get twice as long, and class training has no limit with Class training first on. Anything further away waits in the Professions tab until you are closer.
 
 ## Info window
 

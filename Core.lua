@@ -111,6 +111,7 @@ ns.defaults = {
         hardcoreMaxDanger = 70,   -- hardcore refuses quests at or above this danger
         groupElites = true,       -- normal mode: elite quests join the route in groups of 3+
         trainStops = true,
+        trainFirst = false,       -- opt-in: class training leads the route, however far the trainer is
         vendorStops = true,
         minFreeSlots = 3,
         sessionMinutes = 0,       -- 0 = no session budget

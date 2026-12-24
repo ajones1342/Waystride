@@ -305,8 +305,10 @@ checkbox("Rest warnings", function() return P().restWarning end, function(v) P()
 section("Extra stops")
 checkbox("Class training", function() return P().trainStops end, function(v) P().trainStops = v; changed() end,
     "At even levels, add a visit to your class trainer.", 1)
+checkbox("Class training first", function() return P().trainFirst end, function(v) P().trainFirst = v; changed() end,
+    "When class training is due, go to your trainer before anything else, however far it is on this continent. Only a running quest timer comes first. Needs Class training on.", 2)
 checkbox("Vendor and repair", function() return P().vendorStops end, function(v) P().vendorStops = v; changed() end,
-    "Add a vendor when bags are nearly full, or a repair when gear is nearly broken.", 2)
+    "Add a vendor when bags are nearly full, or a repair when gear is nearly broken.")
 stepper("Vendor when free slots drop to", "minFreeSlots", 0, 16, 1, nil)
 stepper("Session length (0 = off)", "sessionMinutes", 0, 240, 15, "Plan this many minutes, everything handed in, ending at an innkeeper so you log out rested.", " min")
 checkbox("Elite quests in groups", function() return P().groupElites end, function(v) P().groupElites = v; changed() end,
@@ -334,7 +336,7 @@ checkbox("Restock stops", function() return P().restockStops end, function(v) P(
 checkbox("Buy restocks at merchants", function() return P().autoRestock end, function(v) P().autoRestock = v end,
     "At any merchant, buy back up to your targets, the best version for your level.", 2)
 stepper("Longest detour for extra stops", "serviceDetourSeconds", 60, 1800, 60,
-    "Training, learning and restock stops only join the route when they add this much time or less. Class training and running out entirely get twice as long.", "s")
+    "Training, learning and restock stops only join the route when they add this much time or less. Class training and running out entirely get twice as long; Class training first has no limit.", "s")
 stepper("Food to carry", "foodTarget", 0, 60, 5, nil)
 stepper("Water to carry (mana users)", "waterTarget", 0, 60, 5, nil)
 stepper("Ammunition to carry (hunters)", "ammoTarget", 0, 3000, 200, nil)

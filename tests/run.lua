@@ -697,6 +697,53 @@ check(vplan.steps[#vplan.steps].kind == "rest", "session ends at an innkeeper")
 check(ns.Planner.Describe(vplan.steps[#vplan.steps]):find("Innkeeper Grosk"), "rest step names the innkeeper")
 ns.profile.sessionMinutes = 0
 C_Container.GetContainerNumFreeSlots = nil
+
+-- Class training first: leads the route at any distance, behind running timers only
+do
+    local Sv, P = ns.Services, ns.Planner
+    local function build() return ns.Util.RunSync(function() return P.Build() end) end
+    local function trainAt(plan)
+        for i, st in ipairs(plan.steps) do if st.quest == Sv.TRAIN then return i end end
+    end
+    check(ns.profile.trainFirst == false, "training first is off by default")
+    local limit = ns.profile.serviceDetourSeconds
+    ns.profile.serviceDetourSeconds = 1 -- nearly every detour is too long
+    check(not trainAt(build()) and #Sv.deferred > 0, "a trainer too far away waits without training first")
+    ns.profile.trainFirst = true
+    local tplan = build()
+    check(trainAt(tplan) == 1 and #tplan.steps > 1, "training first leads the route past the detour limit")
+    local sum = 0
+    for _, st in ipairs(tplan.steps) do sum = sum + (st.eta or 0) end
+    check(math.abs(sum - tplan.seconds) < 0.01, "step times match the reordered route")
+    ns.profile.serviceDetourSeconds = limit
+
+    local oldStep = ns.Pet.Step
+    ns.Pet.Step = function(from) return { quest = -6, kind = "petgrind", point = from, work = 60 } end
+    local pplan = build()
+    check(trainAt(pplan) == 1 and pplan.steps[2].kind == "petgrind", "training goes ahead of pet catch-up")
+    ns.Pet.Step = oldStep
+
+    local oldTimers = ns.State.timers
+    ns.State.timers = { [8] = true }
+    local steps = { { quest = 8 }, { quest = 1 }, { quest = Sv.TRAIN }, { quest = 2 } }
+    check(P.TrainFirst(steps) and steps[1].quest == 8 and steps[2].quest == Sv.TRAIN and steps[3].quest == 1
+        and steps[4].quest == 2, "a running timer stays ahead of training, the rest keeps its order")
+    check(not P.TrainFirst(steps), "training already in place is not moved again")
+    ns.State.timers = oldTimers
+
+    ns.char.trainedLevel = 8
+    check(Sv.NeedsTraining(11), "training missed at 10 is still due at 11")
+    ns.profile.trainFirst = false
+    check(not Sv.NeedsTraining(11), "odd levels ask for no training by default")
+    ns.profile.trainFirst = true
+    ns.char.trainedLevel = 10
+    check(not Sv.NeedsTraining(11), "nothing new to train at 11 after training at 10")
+    check(not trainAt(build()), "no training stop once trained")
+    ns.char.trainedLevel = 8
+    ns.profile.trainStops = false
+    check(not Sv.NeedsTraining(10), "class training off wins over training first")
+    ns.profile.trainStops, ns.profile.trainFirst = true, false
+end
 ns.char.trainedLevel = 10
 
 -- Dungeons
