@@ -41,6 +41,7 @@ function Sv.NearestTrainer(point, level)
                 local tt = Geo.TravelTime(point, p, level)
                 if not bestT or tt < bestT then
                     p.name, p.npc, p.who = t.name, t.npc, "npc"
+                    p.area = Geo.AreaForUiMap(t.map)
                     best, bestT = p, tt
                 end
             end
@@ -58,6 +59,15 @@ function Sv.NeedsTraining(level)
         level = level - 1
     end
     return (ns.char.trainedLevel or 0) < level
+end
+
+-- The class training stop when it is due and a trainer is known, or nil.
+function Sv.TrainStep(from, level)
+    if not Sv.NeedsTraining(level) then return nil end
+    local p = Sv.NearestTrainer(from, level)
+    if not p then return nil end
+    return { quest = Sv.TRAIN, kind = "train", point = p, work = 40,
+             title = "Class training", action = "Train new spells with " .. tostring(p.name) }
 end
 
 -- Is this the class training stop, with training set to come first?
@@ -106,13 +116,10 @@ function Sv.Add(route, from, level, insertRaw)
         end
         return nr
     end
-    if Sv.NeedsTraining(level) then
-        local p = Sv.NearestTrainer(anchor, level)
-        if p then
-            route = insert(route, { { quest = Sv.TRAIN, kind = "train", point = p, work = 40,
-                title = "Class training", action = "Train new spells with " .. tostring(p.name) } },
-                ns.profile.trainFirst and math.huge or 2)
-        end
+    -- With training first on, the planner puts this stop at the front itself.
+    if not ns.profile.trainFirst then
+        local step = Sv.TrainStep(anchor, level)
+        if step then route = insert(route, { step }, 2) end
     end
     if ns.profile.vendorStops then
         local free, dura = Sv.FreeSlots(), Sv.LowestDurability()

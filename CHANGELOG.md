@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- New setting, Class training first (Extra stops, off by default): when class training is due, the trainer is the first stop on the route, at any distance on your continent. Training missed at an even level still counts at the odd level after it.
+- New setting, Class training first (Extra stops, off by default): when class training is due, the trainer is the first stop on the route, at any distance on your continent, and the rest of the route is planned from there. Training missed at an even level still counts at the odd level after it.
 
 ## 1.60.1-1
 

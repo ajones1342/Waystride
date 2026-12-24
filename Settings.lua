@@ -306,7 +306,7 @@ section("Extra stops")
 checkbox("Class training", function() return P().trainStops end, function(v) P().trainStops = v; changed() end,
     "At even levels, add a visit to your class trainer.", 1)
 checkbox("Class training first", function() return P().trainFirst end, function(v) P().trainFirst = v; changed() end,
-    "When class training is due, go to your trainer before anything else, however far it is on this continent. Only a running quest timer comes first. Needs Class training on.", 2)
+    "When class training is due, go to your trainer before anything else, however far it is on this continent, and plan the rest of the route from there. Only a running quest timer comes first. Needs Class training on.", 2)
 checkbox("Vendor and repair", function() return P().vendorStops end, function(v) P().vendorStops = v; changed() end,
     "Add a vendor when bags are nearly full, or a repair when gear is nearly broken.")
 stepper("Vendor when free slots drop to", "minFreeSlots", 0, 16, 1, nil)

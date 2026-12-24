@@ -717,6 +717,53 @@ do
     check(math.abs(sum - tplan.seconds) < 0.01, "step times match the reordered route")
     ns.profile.serviceDetourSeconds = limit
 
+    -- The rest is planned from the trainer: the same quests, in the same order, as
+    -- a plan made while standing at the trainer with nothing to train.
+    do
+        local oldNearest, oldPos = Sv.NearestTrainer, C_Map.GetPlayerMapPosition
+        local oldPlan = P.plan
+        local function order(plan)
+            local out = {}
+            for _, st in ipairs(plan.steps) do
+                if st.quest ~= Sv.TRAIN then out[#out + 1] = st.kind .. st.quest .. ":" .. (st.index or 0) end
+            end
+            return table.concat(out, " ")
+        end
+        local differs = false
+        for _, spot in ipairs({ { 20, 20 }, { 80, 80 }, { 45, 10 } }) do
+            Sv.NearestTrainer = function()
+                local p = ns.Geo.FromUiMap(1411, spot[1], spot[2])
+                p.npc, p.name, p.area = spot[1], "Far Trainer", ns.Geo.AreaForUiMap(1411)
+                return p, 1
+            end
+            P.plan = nil
+            local first = build()
+            C_Map.GetPlayerMapPosition = function() return CreateVector2D(spot[1] / 100, spot[2] / 100) end
+            ns.char.trainedLevel = 10
+            P.plan = nil
+            local there = build()
+            C_Map.GetPlayerMapPosition = oldPos
+            P.plan = nil
+            local here = build()
+            ns.char.trainedLevel = nil
+            check(trainAt(first) == 1 and order(first) == order(there),
+                "route after training matches one planned at the trainer (" .. spot[1] .. "," .. spot[2] .. ")")
+            if order(first) ~= order(here) then differs = true end
+        end
+        check(differs, "planning from the trainer changes the route from planning where you stand")
+        -- Training coming due replaces a kept order; after that the order is kept.
+        ns.char.trainedLevel = 10
+        P.plan = nil
+        P.plan = build()
+        ns.char.trainedLevel = nil
+        local fresh = build()
+        local due = build({ keep = true })
+        check(trainAt(due) == 1 and order(due) == order(fresh), "training coming due replans a kept route")
+        P.plan = due
+        check(order(build({ keep = true })) == order(due), "the order is then kept while you travel")
+        Sv.NearestTrainer, P.plan = oldNearest, oldPlan
+    end
+
     local oldStep = ns.Pet.Step
     ns.Pet.Step = function(from) return { quest = -6, kind = "petgrind", point = from, work = 60 } end
     local pplan = build()

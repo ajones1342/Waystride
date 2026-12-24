@@ -261,6 +261,18 @@ function P.Build(opts)
     local horizon = ns.profile.horizonMinutes * 60
     if (ns.profile.sessionMinutes or 0) > 0 then horizon = ns.profile.sessionMinutes * 60 end
     if ns.Services then ns.Services.visitedMerchant = false end
+    -- Class training first (opted in): the trainer is the first stop, so everything
+    -- after it is chosen and ordered from the trainer, not from where you stand.
+    local trainStep
+    if ns.profile.trainFirst then
+        local okTrain, step = U.Try(ns.Services.TrainStep, from, level)
+        if okTrain then trainStep = step else ns.ReportError("class training", step) end
+    end
+    local start = trainStep and trainStep.point or from
+    -- A session length covers the trip to the trainer too.
+    if trainStep and (ns.profile.sessionMinutes or 0) > 0 then
+        horizon = math.max(0, horizon - routeTime({ trainStep }, from, level))
+    end
     local cap = S.logCap or ns.profile.maxQuestLog
     local previous = {}
     if P.plan then for id in pairs(P.plan.quests) do previous[id] = true end end
@@ -274,7 +286,7 @@ function P.Build(opts)
         local stops = makeStops(rec, level)
         if #stops == 0 then return nil end
         if after and stops[1].kind == "pickup" then stops[1].after = after end
-        local t = routeTime(stops, from, level) + 1
+        local t = routeTime(stops, start, level) + 1
         local value = Sc.Value(rec, level)
         if previous[rec.id] then value = value * ns.profile.stickiness end
         local work = 0
@@ -336,7 +348,7 @@ function P.Build(opts)
     -- where you are is the safer way to the level. Quests in your log stay.
     local farCount, farExample = 0, nil
     local function nearEnough(c)
-        if not P.TooFar(c, from, level) then return true end
+        if not P.TooFar(c, start, level) then return true end
         farCount = farCount + 1
         farExample = farExample or c.rec
         return false
@@ -430,7 +442,7 @@ function P.Build(opts)
                         end
                         if okB then
                             if previous[id] then value = value * ns.profile.stickiness end
-                            local t = routeTime(stops, from, level) + 1
+                            local t = routeTime(stops, start, level) + 1
                             local work = 0
                             for _, st in ipairs(stops) do work = work + st.work end
                             bundles[#bundles + 1] = { rec = rootRec, stops = stops, value = value, rate = value / t,
@@ -453,7 +465,10 @@ function P.Build(opts)
     -- Stable routing: lay the previous route's remaining steps back down in the
     -- same order, for every quest that is still doable. New quests are added
     -- around them below.
+    -- When training comes due (or the trainer changes), the old order no longer fits.
+    local trainer = trainStep and trainStep.point.npc
     local keepSteps = opts.keep and P.plan and P.plan.steps
+    if trainer and P.plan and P.plan.trainer ~= trainer then keepSteps = nil end
     if keepSteps and #keepSteps > 0 then
         local placed = {}
         for _, old in ipairs(keepSteps) do
@@ -489,7 +504,7 @@ function P.Build(opts)
         if chosen[c.rec.id] then
             -- already placed from the kept route
         elseif c.active then
-            route = tryInsert(route, c.stops, from, level)
+            route = tryInsert(route, c.stops, start, level)
             chosen[c.rec.id] = c
         elseif #pool < MAX_CANDIDATES then
             pool[#pool + 1] = c
@@ -539,7 +554,7 @@ function P.Build(opts)
         for i = 1, math.min(3, #values) do sum = sum + values[i] end
         return sum * CLUSTER_SHARE
     end
-    total = routeTime(route, from, level)
+    total = routeTime(route, start, level)
     for id in pairs(chosen) do unlockFrom(id) end
 
     -- Quests that only one of can be done (breadcrumbs from several givers).
@@ -569,7 +584,7 @@ function P.Build(opts)
             local added = false
             for _, c in ipairs(pool) do
                 if P.IsFocus(c.rec) and not c.members and not chosen[c.rec.id] and not altChosen(c.rec.id) then
-                    local r = tryInsert(route, c.stops, from, level)
+                    local r = tryInsert(route, c.stops, start, level)
                     if logFits(r, cap) then
                         route = r
                         chosen[c.rec.id] = c
@@ -581,7 +596,7 @@ function P.Build(opts)
             end
             if not added then break end
         end
-        total = routeTime(route, from, level)
+        total = routeTime(route, start, level)
         -- The chain's time does not eat into the leveling route's time budget.
         classSeconds = math.max(0, total - before)
     end
@@ -593,7 +608,7 @@ function P.Build(opts)
             local blocked = chosen[c.rec.id] ~= nil or altChosen(c.rec.id)
             for _, m in ipairs(c.members or {}) do if chosen[m] then blocked = true end end
             if not blocked then
-                local r, added = tryInsert(route, c.stops, from, level)
+                local r, added = tryInsert(route, c.stops, start, level)
                 if (total + added <= horizon + classSeconds or #route == 0) and logFits(r, cap) then
                     local value = c.value
                     if c.members then value = value * chainBoost end
@@ -605,7 +620,7 @@ function P.Build(opts)
         end
         if not best then break end
         route = bestRoute
-        total = routeTime(route, from, level)
+        total = routeTime(route, start, level)
         if best.members then
             nChainsChosen = nChainsChosen + 1
             for _, m in ipairs(best.members) do
@@ -619,7 +634,7 @@ function P.Build(opts)
     end
     wipe(F.assumeDone)
 
-    if not keepSteps then route = relocate(route, from, level, cap) end
+    if not keepSteps then route = relocate(route, start, level, cap) end
 
     -- Stops besides quests: dungeon entrance, training, vendor, end of session.
     for i = #route, 1, -1 do
@@ -629,17 +644,18 @@ function P.Build(opts)
     -- Extras never cost you the quest route: a failure here is reported and skipped.
     local okEntrance, entrance = U.Try(ns.Dungeons.EntranceStep)
     if okEntrance and entrance then route[#route + 1] = entrance end
-    local okSvc, withServices = U.Try(ns.Services.Add, route, from, level, function(r, stops) return tryInsert(r, stops, from, level) end)
+    local okSvc, withServices = U.Try(ns.Services.Add, route, start, level, function(r, stops) return tryInsert(r, stops, start, level) end)
     if okSvc then route = withServices else ns.ReportError("extra stops", withServices) end
     -- Legacy exploration objectives nearby, when they add little time.
     if ns.Legacy then
         local limit = ns.profile.legacyDetourSeconds or 90
         local okL, stops = U.Try(ns.Legacy.NearbyStops, level)
         for _, stop in ipairs(okL and stops or {}) do
-            local r, added = tryInsert(route, { stop }, from, level)
+            local r, added = tryInsert(route, { stop }, start, level)
             if added <= limit then route = r end
         end
     end
+    if trainStep then table.insert(route, 1, trainStep) end
     total = routeTime(route, from, level)
 
     setEtas(route, from, level)
@@ -665,13 +681,15 @@ function P.Build(opts)
     local reordered = P.FocusClass(plan.steps)
     if P.GroupTimed(plan.steps) or reordered then plan.seconds = routeTime(plan.steps, from, level) end
     P.DropOrphans(plan.steps)
-    if P.TrainFirst(plan.steps) then
+    if trainStep then
+        plan.trainer = trainer
+        P.TrainFirst(plan.steps)
         plan.seconds = routeTime(plan.steps, from, level)
         setEtas(plan.steps, from, level)
     end
     plan.questSteps = questSteps
     if ns.Pet then
-        local okPet, petStep = U.Try(ns.Pet.Step, from, plan.steps)
+        local okPet, petStep = U.Try(ns.Pet.Step, start, plan.steps)
         if okPet and petStep then
             -- After any timed quest with its clock running, and training that comes first.
             local at = P.AfterTimers(plan.steps)
@@ -690,7 +708,7 @@ function P.Build(opts)
             if level + k > (S.maxLevel or 60) then break end
             if #F.Candidates(level + k) > 0 then plan.unlockLevel = level + k break end
         end
-        local okSpot, spot = U.Try(ns.Dungeons.GrindSpot, level, from)
+        local okSpot, spot = U.Try(ns.Dungeons.GrindSpot, level, start)
         if not okSpot then ns.ReportError("grind spot", spot) spot = nil end
         if spot then
             local untilLevel = plan.unlockLevel or (level + 1)
