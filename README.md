@@ -2,6 +2,8 @@
 
 Waystride is a leveling route planner for WoW Forever. It does not ship prebuilt routes. Every time your state changes, it rebuilds a route from what your character has already done, plus their level, race, class, faction and position.
 
+Source, issues and releases: https://github.com/ajones1342/Waystride
+
 ## Requirements
 
 - WoW Forever client 1.60.1 (interface 16001)

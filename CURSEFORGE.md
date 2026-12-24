@@ -37,6 +37,10 @@ Without any arrow addon, Waystride uses its own built-in arrow. In game, `/ws ad
 
 Type `/ws` for the step card and `/ws help` for every command. `/ws config` opens the settings. If something looks wrong, `/ws report` puts what Waystride sees in a window you can copy.
 
+## Source and bug reports
+
+The code, the data-building scripts and the tests are on GitHub: https://github.com/ajones1342/Waystride. Bug reports are welcome there as issues; paste the output of `/ws report`.
+
 ## License
 
 GPL-3.0-or-later. Exploration data comes from Legacy Forever, holiday quest lists from Questie and travel data from Leveling Advisor, all GPL; see NOTICE.md.
