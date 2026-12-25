@@ -207,7 +207,7 @@ function GetLibQuestieDB() return Lib end
 
 -- Load the addon ------------------------------------------------------------------
 local ns = {}
-local files = { "Core", "Util", "Geo", "Data/TravelData", "Data/Holidays", "Data/Explore", "State", "Harvester", "Data", "NpcIndex", "Holiday", "Filter", "Score", "Danger", "Defer", "Group", "Gear", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Gather", "OnTheWay", "Pet", "Cleanup", "Explore", "Focus", "Completionist", "MainQuests", "Planner", "Travel", "SPF", "Navigation", "UI", "KillsPanel", "AutoQuest", "Offered", "ItemButton", "MapPins", "Panels", "Share", "Addons", "Settings", "Commands" }
+local files = { "Core", "Util", "Geo", "Data/TravelData", "Data/Holidays", "Data/Explore", "State", "Harvester", "Data", "NpcIndex", "Holiday", "Filter", "Score", "Danger", "Defer", "Group", "Gear", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Gather", "OnTheWay", "Pet", "Cleanup", "Explore", "Focus", "Completionist", "MainQuests", "Planner", "Travel", "SPF", "Navigation", "UI", "KillsPanel", "GearPanel", "AutoQuest", "Offered", "ItemButton", "MapPins", "Panels", "Share", "Addons", "Settings", "Commands" }
 for _, f in ipairs(files) do
     local chunk = assert(loadfile(f .. ".lua"))
     chunk("Waystride", ns)
@@ -2692,6 +2692,38 @@ end
     check(not G.TooltipLine(r1):find("%("), "worn items show the rating alone")
     local text = table.concat(G.Status(), "\n")
     check(text:find("Total: 6.0", 1, true) and text:find("Upgrade in your bags: item:32", 1, true), "/ws gear lists the total and bag upgrades")
+    check(ns.Gear.Breakdown(r1)[1].name == "Agility" and ns.Gear.Breakdown(r1)[1].value == 5, "breakdown names the stats that count")
+
+    -- The gear window
+    local GP = ns.GearPanel
+    local function capture(o) o.SetText = function(self, t) self.text = tostring(t) end o.SetShown = function(self, v) self.on = v end
+        o.SetEnabled = function(self, v) self.able = v end end
+    for _, r in pairs(GP.rows) do for _, k in ipairs({ "name", "rating", "gain", "upIcon", "equip" }) do capture(r[k]) end end
+    capture(GP.status)
+    GP.frame.IsShown = function() return true end
+    local pole = item(43, "INVTYPE_2HWEAPON", 2, 20, {})
+    put(pole); bag[9] = { link = boe, unbound = true }
+    G.Forget(); GP.Refresh()
+    local row = GP.rows[12]
+    check(row.name.text:find("item:31", 1, true) and row.rating.text == "1.0", "a row shows the item and its rating")
+    check(row.upIcon.on and row.gain.text:find("+8.0", 1, true) and row.gain.text:find("binds", 1, true), "the best upgrade shows, marked when it binds: " .. row.gain.text)
+    check(not GP.rows[11].equip.on and not GP.rows[16].equip.on, "no button without an upgrade, or for a fishing pole")
+    check(GP.rows[5].name.text:find("Chest", 1, true) ~= nil and GP.status.text:find("1 upgrade ", 1, true), "empty slots are named, status counts: " .. GP.status.text)
+    combat = true; GP.Refresh(); check(row.equip.able == false and GP.status.text:find("combat", 1, true), "buttons are off in combat")
+    local ok, why2 = G.EquipUpgrade(row.up); check(not ok and why2 ~= nil and moves == 0, "and equipping is refused")
+    combat = false; GP.Refresh()
+    ok = G.EquipUpgrade(row.up); check(ok and worn[12] == boe, "the Equip button puts on an unbound item too")
+    worn[12] = r2; for s in pairs(bag) do bag[s] = nil end
+    ns.Fire("PLAYER_ENTERING_WORLD"); put(r3); put(gun); G.Forget()
+    local stale = ns.Gear.Upgrades()[12]
+    bag[stale.item.slot] = { link = pole }
+    check(not G.EquipUpgrade(stale), "an item that moved is not mixed up with what is there now")
+    bag[stale.item.slot] = { link = r3 }
+    ns.profile.autoEquip = "off"; put(str); G.Forget(); moves = 0
+    G.EquipAll(); check(worn[12] == r3 and worn[5] == str and ns.profile.autoEquip == "off", "Equip upgrades puts on everything with auto-equip off")
+    local before = moves; put(great); ns.Fire("BAG_UPDATE_DELAYED"); check(moves == before, "and stops there")
+    ns.UI.GearBadge(); check(worn[18] == gun and ns.UI.gearUpgrades == 1, "the button counts the upgrade left (chest): " .. tostring(ns.UI.gearUpgrades))
+    GP.frame.IsShown = nil
     said = {}; ns.HandleCommand("gear equip quest"); check(ns.profile.autoEquip == "quest", "/ws gear equip quest")
     ns.HandleCommand("gear nonsense"); check(said[#said]:find("combat", 1, true) ~= nil, "a wrong spec lists the choices")
 

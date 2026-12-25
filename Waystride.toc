@@ -52,6 +52,7 @@ SPF.lua
 Navigation.lua
 UI.lua
 KillsPanel.lua
+GearPanel.lua
 AutoQuest.lua
 Offered.lua
 ItemButton.lua

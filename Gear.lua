@@ -208,7 +208,7 @@ end
 G.Facts = facts
 
 -- What a spec's stats make of an item. `off`: a weapon held in the off hand.
-local function rate(link, off, spec)
+local function rate(link, off, spec, parts)
     local stats = G.Stats(link)
     spec = spec or G.Spec()
     if not stats or not spec then return nil end
@@ -218,7 +218,9 @@ local function rate(link, off, spec)
     for name, v in pairs(stats) do
         local key = name
         if name == "DPS" then key = ranged and "RDPS" or off and "OFFDPS" or "DPS" end
-        total = total + v * (w[key] or 0)
+        local worth = v * (w[key] or 0)
+        total = total + worth
+        if parts and worth > 0 then parts[#parts + 1] = { key = key, amount = v, weight = w[key], value = worth } end
     end
     return total
 end
@@ -535,10 +537,13 @@ local function itemId(link) return link and tonumber(tostring(link):match("item:
 
 -- Windows where moving items about would get in your way.
 local BUSY = { "MerchantFrame", "BankFrame", "MailFrame", "TradeFrame", "AuctionFrame", "AuctionHouseFrame", "GuildBankFrame" }
-local function busy()
-    if InCombatLockdown() or ns.IsPaused() then return true end
+-- `byHand`: you asked for it, so only what the game itself forbids counts.
+local function busy(byHand)
+    if InCombatLockdown() then return true end
     if UnitIsDeadOrGhost and UnitIsDeadOrGhost("player") then return true end
     if (GetCursorInfo and GetCursorInfo()) or (SpellIsTargeting and SpellIsTargeting()) then return true end
+    if byHand then return false end
+    if ns.IsPaused() then return true end
     for _, name in ipairs(BUSY) do
         local f = _G[name]
         if f and f.IsShown and f:IsShown() then return true end
@@ -618,37 +623,29 @@ function G.NextEquip(mode)
 end
 
 local scheduled = false
+local onceMoved = 0
+local once = false -- "Equip upgrades" was pressed: all upgrades, until none is left
 local run
+local function mode() return once and "all" or ns.profile and ns.profile.autoEquip or "off" end
 
 function G.Schedule(delay)
-    if scheduled or not ns.profile or (ns.profile.autoEquip or "off") == "off" then return end
+    if scheduled or mode() == "off" then return end
     scheduled = true
     C_Timer.After(delay or SETTLE, function() scheduled = false; run() end)
 end
 
-run = function()
-    if (ns.profile.autoEquip or "off") == "off" or busy() then return end
-    local f, slot, gain, unbound = G.NextEquip()
-    if not f then
-        -- Say once about upgrades that are yours to decide on.
-        for _, u in ipairs(unbound or {}) do
-            local c = not told[u.link] and G.Compare(u.link)
-            if c and c.upgrade and not c.byLevel then
-                told[u.link] = true
-                ns.Print(string.format("%s in your bags is an upgrade (%s). Putting it on would bind it to you or end its trade time, so that is up to you.", u.link, c.text))
-            end
-        end
-        return
-    end
+-- Put one item on. `manual`: you pressed the button, so the game may ask about binding.
+local function equip(f, slot, gain, manual)
     local C = C_Container
-    if not (C and C.PickupContainerItem and EquipCursorItem) then return end
-    tries[f.link] = (tries[f.link] or 0) + 1
+    if not (C and C.PickupContainerItem and EquipCursorItem) then return false end
+    if not manual then tries[f.link] = (tries[f.link] or 0) + 1 end
     local now = GetTime()
     ours[slot] = now + 3
     if f.hands then ours[MAIN], ours[OFF] = now + 3, now + 3 end
     C.PickupContainerItem(f.bag, f.slot)
     EquipCursorItem(slot)
-    if GetCursorInfo and GetCursorInfo() and ClearCursor then ClearCursor() end
+    -- Dropping an unbound item now would cancel the game's own question about it.
+    if (f.bound or not manual) and GetCursorInfo and GetCursorInfo() and ClearCursor then ClearCursor() end
     C_Timer.After(STEP, function()
         if wornLink(slot) == f.link then
             tries[f.link] = nil
@@ -660,6 +657,52 @@ run = function()
         end
         G.Schedule(STEP)
     end)
+    return true
+end
+
+run = function()
+    if mode() == "off" then return end
+    if busy(once) then once = false return end
+    local f, slot, gain, unbound = G.NextEquip(mode())
+    if f then
+        if not equip(f, slot, gain) then once = false end
+        onceMoved = onceMoved + 1
+        return
+    end
+    if once then
+        once = false
+        if onceMoved == 0 then ns.Print("Nothing to put on by itself. Use the Equip button of an item to put it on anyway.") end
+        return
+    end
+    -- Say once about upgrades that are yours to decide on.
+    for _, u in ipairs(unbound or {}) do
+        local c = not told[u.link] and G.Compare(u.link)
+        if c and c.upgrade and not c.byLevel then
+            told[u.link] = true
+            ns.Print(string.format("%s in your bags is an upgrade (%s). Putting it on would bind it to you or end its trade time, so that is up to you (/ws gear).", u.link, c.text))
+        end
+    end
+end
+
+local NOT_NOW = "Gear can't be changed right now (combat, dead, or something on the cursor)."
+
+-- The Equip button of one upgrade from G.Upgrades.
+function G.EquipUpgrade(u)
+    if busy(true) then return false, NOT_NOW end
+    -- The bags may have moved since the window was filled in.
+    local info = C_Container.GetContainerItemInfo(u.item.bag, u.item.slot)
+    if type(info) ~= "table" or info.hyperlink ~= u.item.link or info.isLocked then return false, "That item has moved. Try again." end
+    leave()[u.item.id or itemId(u.item.link)] = nil
+    return equip(u.item, u.slot, u.gain, true), "Your game client does not let addons equip items."
+end
+
+-- Every soulbound upgrade in your bags, whatever auto-equip is set to.
+function G.EquipAll()
+    if busy(true) then return false, NOT_NOW end
+    wipe(tries)
+    once, onceMoved = true, 0
+    run()
+    return true
 end
 G.Run = function() run() end
 
@@ -710,6 +753,7 @@ local function specChanged()
     if ns.Rewards then wipe(ns.Rewards.cache) end
     wipe(tries)
     G.Schedule()
+    ns.Fire("WS_GEAR")
 end
 for _, event in ipairs({ "TRAIT_CONFIG_UPDATED", "PLAYER_TALENT_UPDATE", "ACTIVE_TALENT_GROUP_CHANGED" }) do pcall(ns.On, event, specChanged) end
 
@@ -726,6 +770,7 @@ function G.SetEquip(mode)
     ns.profile.autoEquip = mode
     wipe(tries)
     noteWorn()
+    ns.Fire("WS_GEAR")
     G.Schedule(0.1)
     return true
 end
@@ -766,11 +811,59 @@ if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and
     end)
 end
 
--- /ws gear ----------------------------------------------------------------------------------
+-- For the gear window ---------------------------------------------------------------------
 
-local SLOT_NAMES = { [1] = "Head", [2] = "Neck", [3] = "Shoulder", [5] = "Chest", [6] = "Waist", [7] = "Legs", [8] = "Feet", [9] = "Wrist",
+local STAT_NAMES = { STR = "Strength", AGI = "Agility", STA = "Stamina", INT = "Intellect", SPI = "Spirit", ARMOR = "Armor", AP = "Attack power",
+    RAP = "Ranged attack power", FERALAP = "Feral attack power", DPS = "Weapon DPS", OFFDPS = "Off hand DPS", RDPS = "Ranged DPS",
+    SP = "Spell damage", HEAL = "Healing", MP5 = "Mana per 5 sec", CRIT = "Crit %", SPELLCRIT = "Spell crit %", HIT = "Hit %", SPELLHIT = "Spell hit %",
+    HASTE = "Haste %", EXP = "Expertise %", DODGE = "Dodge %", PARRY = "Parry %", BLOCK = "Block %", BLOCKVALUE = "Block value", DEF = "Defense",
+    ARCANE = "Arcane damage", FIRE = "Fire damage", FROST = "Frost damage", HOLY = "Holy damage", NATURE = "Nature damage", SHADOW = "Shadow damage" }
+
+-- The stats that make up a rating, the biggest first: { name, amount, weight, value }.
+function G.Breakdown(link, off)
+    local f, parts = facts(link), {}
+    if not f or not rate(link, off, nil, parts) then return nil end
+    for _, p in ipairs(parts) do p.name = STAT_NAMES[p.key] or p.key end
+    table.sort(parts, function(a, b) return a.value > b.value end)
+    return parts
+end
+
+-- What you wear: slot -> { link, rating }, and the total.
+function G.Worn()
+    local out, total = {}, 0
+    for slot = 1, 18 do
+        local link = slot ~= 4 and wornLink(slot)
+        if link then
+            out[slot] = { link = link, rating = rate(link, slot == OFF) }
+            total = total + (out[slot].rating or 0)
+        end
+    end
+    return out, total
+end
+
+-- The best upgrade in your bags per slot: slot -> { item, slot, gain, text, left }.
+-- Second result: true while some items have no stats yet.
+function G.Upgrades()
+    local out, waiting = {}, false
+    for _, f in ipairs(bagGear()) do
+        local c = G.Compare(f.link)
+        if c and c.byLevel then waiting = true end
+        local have = c and out[c.slot]
+        if c and c.upgrade and not c.byLevel and (not have or c.gain > have.gain) then
+            out[c.slot] = { item = f, slot = c.slot, gain = c.gain, text = c.text, left = leave()[f.id or itemId(f.link)] == true }
+        end
+    end
+    return out, waiting
+end
+
+function G.HasLeft() return next(leave()) ~= nil end
+
+-- /ws gear list ----------------------------------------------------------------------------------
+
+G.SLOT_NAMES = { [1] = "Head", [2] = "Neck", [3] = "Shoulder", [5] = "Chest", [6] = "Waist", [7] = "Legs", [8] = "Feet", [9] = "Wrist",
                      [10] = "Hands", [11] = "Ring 1", [12] = "Ring 2", [13] = "Trinket 1", [14] = "Trinket 2", [15] = "Back",
                      [16] = "Main hand", [17] = "Off hand", [18] = "Ranged" }
+local SLOT_NAMES = G.SLOT_NAMES
 
 function G.Status()
     local spec, from = G.Spec()

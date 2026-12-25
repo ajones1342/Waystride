@@ -7,7 +7,7 @@ if ns.disabled then return end
 local UI = {}
 ns.UI = UI
 
-local WIDTH = 360
+local WIDTH = 380
 local MAX_NEXT = 12
 local MAX_OBJECTIVES = 6
 local PAD = 10
@@ -190,6 +190,31 @@ focusBtn:SetScript("OnEnter", function(self)
 end)
 focusBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
+-- Gear window, with the number of upgrades in your bags.
+local armor = CreateFrame("Button", nil, f)
+armor:SetSize(16, 16)
+armor:SetNormalTexture("Interface\\Icons\\INV_Chest_Chain")
+armor:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
+local armorCount = armor:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+armorCount:SetPoint("BOTTOMRIGHT", 4, -4)
+armorCount:SetTextColor(0.3, 1, 0.4)
+armor:SetScript("OnClick", function() ns.GearPanel.Toggle() end)
+armor:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+    GameTooltip:AddLine("Gear")
+    local n = UI.gearUpgrades or 0
+    GameTooltip:AddLine(n > 0 and string.format("%d upgrade%s in your bags.", n, n == 1 and "" or "s")
+        or "What you wear, rated for your spec, and upgrades in your bags.", 1, 1, 1, true)
+    GameTooltip:Show()
+end)
+armor:SetScript("OnLeave", function() GameTooltip:Hide() end)
+function UI.GearBadge()
+    local n = 0
+    for _, u in pairs(ns.Gear.Upgrades()) do if not u.left then n = n + 1 end end
+    UI.gearUpgrades = n
+    armorCount:SetText(n > 0 and n or "")
+end
+
 -- Pause: turn the guidance off for a while (arrow, auto actions, prompts).
 local pause = CreateFrame("Button", nil, f)
 pause:SetSize(16, 16)
@@ -217,6 +242,7 @@ replan:SetSize(16, 16)
 replan:SetPoint("RIGHT", turnin, "LEFT", -4, 0)
 pause:SetPoint("RIGHT", replan, "LEFT", -4, 0)
 focusBtn:SetPoint("RIGHT", pause, "LEFT", -4, 0)
+armor:SetPoint("RIGHT", focusBtn, "LEFT", -4, 0)
 replan:SetNormalTexture("Interface\\Buttons\\UI-RefreshButton")
 replan:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
 replan:SetScript("OnClick", function()
@@ -234,7 +260,7 @@ end)
 replan:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
 local summary = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-summary:SetPoint("RIGHT", focusBtn, "LEFT", -6, 0)
+summary:SetPoint("RIGHT", armor, "LEFT", -6, 0)
 
 -- XP bar: your current XP, with the XP this route will earn shown ahead of it.
 local xpBar = CreateFrame("StatusBar", nil, f)

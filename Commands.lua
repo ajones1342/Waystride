@@ -39,7 +39,7 @@ local HELP = {
     "/ws autoflight on|off  take the best flight automatically at flight masters",
     "/ws auto on|off  accept and turn in quests automatically (hold Shift to skip once)",
     "/ws reward upgrade|value|ask  how to pick among quest rewards (upgrade: best for your spec)",
-    "/ws gear [auto|<spec>|equip off/quest/all|reset]  gear ratings, the spec they are for, and auto-equip",
+    "/ws gear [list|auto|<spec>|equip off/quest/all|reset]  open the gear window; the rest changes it from chat",
     "/ws turnin  plan the fastest trip to hand in every completed quest (again to stop)",
     "/ws replan  rebuild the route now",
     "/ws skip <questId>, /ws unskip <questId|all>",
@@ -63,7 +63,7 @@ local function setNumber(key, v, lo, hi)
 end
 
 local MODULES = { "Core", "Util", "Geo", "State", "Harvester", "Data", "NpcIndex", "Filter", "Score", "Danger", "Group",
-    "Gear", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Gather", "Completionist", "Main", "Planner", "Travel", "SPF", "Navigation", "UI", "AutoQuest", "ItemButton",
+    "Gear", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Gather", "Completionist", "Main", "Planner", "Travel", "SPF", "Navigation", "UI", "GearPanel", "AutoQuest", "ItemButton",
     "MapPins", "Panels", "Share", "Settings", "Commands" }
 
 local function status()
@@ -312,6 +312,10 @@ function ns.Report()
             S.TimeLeft and S.TimeLeft(id) and string.format(", timer %ds", S.TimeLeft(id)) or "",
             #objs > 0 and table.concat(objs, "; ") or "no objectives"))
     end
+    line("")
+    line("Gear:")
+    local okG, gearLines = pcall(ns.Gear.Status)
+    for _, l in ipairs(okG and gearLines or { "  failed: " .. tostring(gearLines) }) do line(l) end
     line("")
     line("Diagnosis:")
     line(diag(true))
@@ -592,6 +596,8 @@ function ns.HandleCommand(msg)
     elseif cmd == "gear" then
         local word, rest = arg:lower():match("^(%S*)%s*(.-)$")
         if word == "" then
+            ns.GearPanel.Toggle()
+        elseif word == "list" then
             for _, l in ipairs(ns.Gear.Status()) do ns.Print(l) end
         elseif word == "equip" then
             if ns.Gear.SetEquip(rest) then ns.Print("Auto-equip: " .. ns.Gear.EQUIP_NAMES[rest] .. ".")

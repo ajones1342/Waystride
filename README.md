@@ -299,7 +299,9 @@ It hands in completed quests, but never when handing in costs gold. When there a
 
 ## Gear
 
-Waystride rates gear by what its stats are worth to your spec while leveling: one point is about one point of your main stat. The rating shows on item tooltips with the difference to what you wear, and decides quest rewards, the "Gear upgrade" note and the vendor upgrade list. The spec is the talent tree with the most points, or your class's usual leveling spec until then; choose another in settings or with `/ws gear <spec>`. `/ws gear` lists what you wear and the upgrades in your bags.
+Waystride rates gear by what its stats are worth to your spec while leveling: one point is about one point of your main stat. The rating shows on item tooltips with the difference to what you wear, and decides quest rewards, the "Gear upgrade" note and the vendor upgrade list. The spec is the talent tree with the most points, or your class's usual leveling spec until then; choose another in settings or with `/ws gear <spec>`.
+
+The armor button on the step list (or `/ws gear`) opens the gear window; the number on it counts the upgrades in your bags. Each slot shows what you wear, its rating, and the best upgrade you carry with an Equip button. Hover an icon to see which stats make up the rating. "Equip upgrades" puts on every soulbound upgrade at once. An item that would bind to you has its own Equip button, and the game asks before binding. The spec and auto-equip are picked at the top.
 
 The weights are estimates for solo leveling, not simulation results. Weapons are weighed as a pair, so a two-hander has to beat main hand and off hand together. Procs, "Use:" effects, set bonuses, enchants and weapon speed are not counted. While the game has no stats for an item yet, item level decides (3 or more levels is an upgrade).
 
@@ -385,7 +387,8 @@ Recorded data overrides QuestieDB for the same quest. Forever quests missing fro
 | `/ws turnin` | Start or stop a turn-in run |
 | `/ws auto on` or `off` | Accept and turn in quests automatically |
 | `/ws reward upgrade`, `value` or `ask` | How to pick among quest rewards |
-| `/ws gear` | What you wear, rated for your spec, and upgrades in your bags |
+| `/ws gear` | Open the gear window |
+| `/ws gear list` | The same in chat |
 | `/ws gear <spec>` or `/ws gear auto` | Rate gear for a spec, or go by your talents |
 | `/ws gear equip off`, `quest` or `all`, `/ws gear reset` | Auto-equip; allow items you took off again |
 | `/ws replan` (or the circular arrow button in the header) | Rebuild now |

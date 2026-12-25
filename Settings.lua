@@ -358,6 +358,14 @@ cycler("Auto-equip", ns.Gear.EQUIP, { ns.Gear.EQUIP_NAMES.off, ns.Gear.EQUIP_NAM
     function() return P().autoEquip end, function(v) ns.Gear.SetEquip(v) end,
     "Put on better gear when you are out of combat. Quest rewards: only what quests gave you. Best in my bags: any soulbound upgrade you carry. "
     .. "It never binds an item to you, leaves trinkets alone unless the slot is empty, and leaves off what you take off for something weaker.")
+do
+    local b = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+    b:SetSize(140, 22)
+    b:SetPoint("TOPRIGHT", panel, "TOPLEFT", INNER - LEFT, y + 4)
+    b:SetText("Open gear window")
+    b:SetScript("OnClick", function() ns.GearPanel.Show() end)
+    tooltip(b, "What you wear, how it rates, and the upgrades in your bags with Equip buttons.")
+end
 checkbox("Gear rating on item tooltips", function() return P().gearTooltip end, function(v) P().gearTooltip = v end,
     "Show what an item is worth to your spec, and how it compares with what you wear.")
 
