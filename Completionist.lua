@@ -45,6 +45,7 @@ function Co.SetOn(on)
     Co.last = nil
     if on then
         -- The mode starts now, so it replaces whatever was picked by hand before.
+        ns.char.mainQuests = nil
         ns.char.focus, ns.char.cleanup, ns.char.explore = nil, nil, nil
         ns.Print("Completionist mode on: every quest in a zone, then the next zone. Dangerous quests wait until they are safer.")
     else

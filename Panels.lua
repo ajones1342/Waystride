@@ -101,6 +101,10 @@ local function renderWhy()
     local chain = ns.Score.ChainValue(rec, level)
     if chain > 0 then lines[#lines + 1] = string.format("Chain value: %d (follow-ups it unlocks)", chain) end
     if rec.classQuest then lines[#lines + 1] = "Class quest: ranked higher." end
+    if ns.Main and ns.Main.Active() and ns.Main.targets then
+        local main = ns.Main.Why(rec.id)
+        lines[#lines + 1] = main and ("Main quest: " .. main .. ".") or "Side quest: close to the way, or filling the time."
+    end
     local up, link = ns.Rewards.IsUpgrade(rec.id)
     if up then lines[#lines + 1] = "Reward is a gear upgrade" .. (link and (": " .. link) or "") .. "." end
     lines[#lines + 1] = string.format("Work at this step: about %s.", fmtTime(step.work))

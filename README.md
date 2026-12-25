@@ -155,9 +155,27 @@ Elite quests and dungeon/raid quests are left out unless you add them. The two a
 
 The Cleanup tab shows the zone's progress (for example "Westfall: 12 of 55 quests done"), quests unlocked by earlier ones, quests that open at a higher level with the level they open at, elite and dungeon/raid quests, and anything that cannot be done right now with the reason, such as a starting item you do not have or an earlier quest that is out of reach.
 
+## Main quests mode
+
+The route has three modes, set per character: Leveling (the default, fastest XP), Main quests and Completionist. Pick one from the mode and focus button on the step list, or with "Route mode" in settings. Hardcore is a separate switch and works with all three.
+
+In Main quests mode the main quests set the route and side quests fill the gaps. The game's quest data does not mark main quests, so Waystride counts a quest as main when it:
+
+- sends you out of its zone into a higher level zone,
+- is one of the highest XP quests of its zone (up to five), or
+- has to be done to unlock one of those.
+
+**Staying in your level range.** A main quest waits until you are high enough for it, and a quest that leads to a new zone also waits until you are high enough for that zone. Until then, side quests fill in: first the ones that cost little extra travel (3 minutes; the "Main quests: side quest detour" setting), then others at your level. When those are too far away to be worth it, the route ends with a grind spot until your next level.
+
+**Your own route.** The route is planned from where you stand. If you go somewhere else, it is planned again from there. Each character also leans a little towards different zones and side quests, so characters in the same place do not all get the same route. Where you stand makes the biggest difference; from the same spot, most main quests are shared and the rest varies.
+
+The step card says "Main quest" and why, or "Side quest". `/ws main` lists the main quests of the zone you are in.
+
+Elite and dungeon quests follow their own settings, and a zone's biggest quests are picked from the ones those settings allow. Class quests keep their own priority. Repeatable quests and job board "Missions" never count as main.
+
 ## Completionist mode
 
-Off by default, per character. Turn it on with "Completionist mode" in settings, in the focus menu, or with `/ws completionist on`. Waystride then finishes one zone at a time: every quest there this character can do, grey ones included, and every area of its map, in one route. When nothing is left there for now it picks the next zone by itself. It is slower than normal leveling, and leaves nothing behind. It starts in the zone you are standing in, unless there are older zones to catch up on.
+Off by default, per character. Turn it on with "Route mode" in settings, from the mode and focus button, or with `/ws completionist on`. Waystride then finishes one zone at a time: every quest there this character can do, grey ones included, and every area of its map, in one route. When nothing is left there for now it picks the next zone by itself. It is slower than normal leveling, and leaves nothing behind. It starts in the zone you are standing in, unless there are older zones to catch up on.
 
 **Zone order.** Pick it with "Completionist: zone order" in settings, in the focus menu while the mode is on, or with `/ws completionist history`, `level` or `near` (these also turn the mode on).
 
@@ -327,6 +345,7 @@ Recorded data overrides QuestieDB for the same quest. Forever quests missing fro
 | `/ws cleanup off` | Back to leveling |
 | `/ws cleanup elite on` or `off` | Include elite quests in the cleanup |
 | `/ws cleanup dungeon on` or `off` | Include dungeon and raid quests in the cleanup (`group` sets both) |
+| `/ws main on` or `off` | Main quests first, side quests on the way; `/ws main` lists this zone's main quests |
 | `/ws completionist on`, `off`, `level`, `history` or `near` | Finish every quest zone by zone, coming back for dangerous ones; `/ws completionist` shows progress |
 | `/ws explore here` or `/ws explore <zone>` | Uncover every map area of a zone, for Legacy |
 | `/ws explore list` | Zones with areas left to explore |

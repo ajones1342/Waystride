@@ -207,7 +207,7 @@ function GetLibQuestieDB() return Lib end
 
 -- Load the addon ------------------------------------------------------------------
 local ns = {}
-local files = { "Core", "Util", "Geo", "Data/TravelData", "Data/Holidays", "Data/Explore", "State", "Harvester", "Data", "NpcIndex", "Holiday", "Filter", "Score", "Danger", "Defer", "Group", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Gather", "OnTheWay", "Pet", "Cleanup", "Explore", "Focus", "Completionist", "Planner", "Travel", "SPF", "Navigation", "UI", "KillsPanel", "AutoQuest", "Offered", "ItemButton", "MapPins", "Panels", "Share", "Addons", "Settings", "Commands" }
+local files = { "Core", "Util", "Geo", "Data/TravelData", "Data/Holidays", "Data/Explore", "State", "Harvester", "Data", "NpcIndex", "Holiday", "Filter", "Score", "Danger", "Defer", "Group", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Gather", "OnTheWay", "Pet", "Cleanup", "Explore", "Focus", "Completionist", "MainQuests", "Planner", "Travel", "SPF", "Navigation", "UI", "KillsPanel", "AutoQuest", "Offered", "ItemButton", "MapPins", "Panels", "Share", "Addons", "Settings", "Commands" }
 for _, f in ipairs(files) do
     local chunk = assert(loadfile(f .. ".lua"))
     chunk("Waystride", ns)
@@ -2351,6 +2351,124 @@ do
     -- Back to the test's own settings
     UnitName, GetRealmName = oldUnitName, oldRealm
     WaystrideDB, ns.profile, ns.profileName = saveDB, saveProfile, saveName
+end
+
+-- Main quests mode
+do
+    local M, Co = ns.Main, ns.Completionist
+    local realPrint, realLevels, savedPlan = ns.Print, ns.Explore.Levels, ns.Planner.plan
+    local said = {}
+    ns.Print = function(m) said[#said + 1] = tostring(m) end
+    ns.SetMode("normal")
+    ns.char.cleanup, ns.char.focus, ns.char.explore, ns.char.completionist, ns.char.mainQuests = nil, nil, nil, nil, nil
+    ns.char.deferred, ns.char.dangerOk, ns.char.routeSeed = {}, {}, 5
+    player.level, completed, log = 10, {}, {}
+    refresh()
+    ns.Danger.Invalidate()
+    local function build()
+        ns.Planner.plan = nil
+        ns.Planner.plan = ns.Util.RunSync(function() return ns.Planner.Build({}) end)
+        return ns.Planner.plan
+    end
+
+    -- One choice of three; each switches the others off.
+    check(M.Style() == "leveling" and not build().main, "main: leveling is the default")
+    M.SetStyle("completionist")
+    check(Co.On() and M.Style() == "completionist", "main: completionist can be picked")
+    M.SetStyle("main")
+    check(M.Active() and not Co.On() and M.Style() == "main", "main: replaces completionist")
+    Co.SetOn(true)
+    check(not M.On(), "main: completionist replaces main")
+    M.SetStyle("leveling")
+    check(not Co.On() and not M.On(), "main: leveling turns both off")
+    M.SetStyle("main")
+    ns.char.focus = { area = 14 }
+    check(not M.Active(), "main: a focus takes over while it is on")
+    ns.char.focus = nil
+
+    local p = build()
+    local n = 0
+    for _ in pairs(p.quests) do n = n + 1 end
+    check(p.main and p.main.main + p.main.side == n and p.main.main > 0, "main: the route counts main and side quests")
+
+    -- Classes of quest, on made-up targets: 3 needs 1.
+    M.targets = { [3] = { kind = "leads", area = 215 } }
+    M.Prepare() -- same key: keeps the targets, finds what opens them
+    check(M.Is(3) and M.Is(1) and not M.Is(7), "main: prerequisites of a main quest are main")
+    check(M.Why(3):find("leads to") and M.Why(1):find("opens ") and M.Why(7) == nil, "main: gives the reason")
+    check(M.CardLine(3):find("Main quest") and M.CardLine(7):find("Side quest"), "main: the card says main or side")
+    completed[1] = true
+    refresh()
+    M.Prepare()
+    check(not M.Is(1), "main: a finished prerequisite no longer counts")
+    completed[1] = nil
+    refresh()
+
+    -- A quest into a zone above you waits.
+    ns.Explore.Levels = function() return 13, 20 end
+    check(M.TooEarly(3, 10) and not M.TooEarly(3, 11), "main: waits for the next zone's level")
+    ns.SetMode("hardcore")
+    check(M.TooEarly(3, 12) and not M.TooEarly(3, 13), "main: hardcore waits for the zone's lowest level")
+    ns.SetMode("normal")
+    ns.Explore.Levels = realLevels
+    check(not M.TooEarly(1, 1), "main: only quests that lead out wait for a zone")
+
+    -- Each character its own taste, steady and bounded.
+    local a, differ = M.Lean(1, 14), false
+    check(a == M.Lean(1, 14), "main: taste is steady")
+    for seed = 1, 50 do
+        ns.char.routeSeed = seed
+        local v = M.Lean(1, 14)
+        if v ~= a then differ = true end
+        check(v > 0.55 and v < 1.57, "main: taste stays bounded, got " .. v)
+    end
+    check(differ, "main: characters differ")
+
+    -- Going elsewhere plans again; getting closer or staying does not.
+    M.targets = nil
+    p = build()
+    local realPoint, realTravel = ns.Geo.PlayerPoint, ns.Geo.TravelTime
+    local away = 100
+    ns.Geo.PlayerPoint = function() return { area = 14 } end
+    ns.Geo.TravelTime = function() return away end
+    check(not ns.Planner.Wandered(), "main: first look only takes note")
+    away = 50
+    check(not ns.Planner.Wandered(), "main: closer is on the way")
+    away = 160
+    check(not ns.Planner.Wandered(), "main: a small detour is fine")
+    UnitOnTaxi = function() return true end
+    away = 900
+    check(not ns.Planner.Wandered(), "main: not while flying")
+    UnitOnTaxi = nil
+    check(ns.Planner.Wandered(), "main: leaving the route is noticed")
+    -- The menu, the command and the step card.
+    local labels, clicks = {}, {}
+    local function node()
+        local x = {}
+        function x:CreateTitle(s) labels[#labels + 1] = s end
+        function x:CreateDivider() end function x:CreateCheckbox() end
+        function x:CreateButton(s, f) labels[#labels + 1] = s; clicks[s] = f; return node() end
+        return x
+    end
+    MenuUtil = { CreateContextMenu = function(_, gen) gen(nil, node()) end }
+    ns.Focus.OpenMenu({})
+    MenuUtil = nil
+    check(table.concat(labels, "|"):find("Main quests %(side quests on the way%)  %(on%)"), "main: the menu marks the mode")
+    clicks["Completionist (every zone, one by one)"]()
+    check(M.Style() == "completionist", "main: the menu switches mode")
+    SlashCmdList.WAYSTRIDE("main on")
+    check(M.Style() == "main", "main: /ws main on")
+    said = {}
+    SlashCmdList.WAYSTRIDE("main")
+    check(#said > 0 and said[1]:find("ain quests"), "main: /ws main reports")
+    SlashCmdList.WAYSTRIDE("main off")
+    check(M.Style() == "leveling", "main: /ws main off")
+    M.SetStyle("leveling")
+    ns.Planner.plan = p
+    check(not ns.Planner.Wandered(), "main: other modes keep their route")
+    ns.Geo.PlayerPoint, ns.Geo.TravelTime = realPoint, realTravel
+
+    ns.Print, ns.Planner.plan, ns.char.routeSeed = realPrint, savedPlan, nil
 end
 
 print(string.format("\n%d passed, %d failed", passes, failures))

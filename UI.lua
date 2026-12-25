@@ -180,8 +180,9 @@ focusBtn:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD"
 focusBtn:SetScript("OnClick", function(self) ns.Focus.OpenMenu(self) end)
 focusBtn:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-    GameTooltip:AddLine("Focus")
-    GameTooltip:AddLine("Base the route on a zone, or on one quest and its zone, for a change of pace. "
+    GameTooltip:AddLine("Mode and focus")
+    GameTooltip:AddLine("Mode: " .. ns.Main.STYLE_NAMES[ns.Main.Style()], 1, 0.82, 0)
+    GameTooltip:AddLine("Pick the route mode (leveling, main quests or completionist), or base the route on a zone, or on one quest and its zone, for a change of pace. "
         .. "Quests elsewhere wait until you clear it.", 1, 1, 1, true)
     local cur = ns.Focus.Name()
     if cur then GameTooltip:AddLine("Now: " .. cur, 1, 0.82, 0) end
@@ -681,6 +682,8 @@ function UI.InfoLine(step)
         if step.warn then parts[#parts + 1] = "|cffff8040" .. step.warn .. "|r" end
     end
     local rec = step.quest and step.quest > 0 and ns.Data.Get(step.quest)
+    local mainLine = rec and ns.Main and ns.Main.CardLine(rec.id)
+    if mainLine then parts[#parts + 1] = mainLine end
     if rec and step.kind ~= "turnin" then
         local lo, hi
         for _, o in ipairs(rec.objectives or {}) do
@@ -839,6 +842,7 @@ function UI.Refresh()
         local c = cplan and cplan.completionist and cplan.completionist.area and cplan.cleanup
         mode = mode .. "  |cffd8b0ffCompletionist|r" .. (c and string.format(" |cffaaaaaa%d/%d|r", c.done, c.total) or "")
     end
+    if ns.Main and ns.Main.Active() then mode = mode .. "  |cffffd100Main quests|r" end
     if ns.Explore and ns.Explore.Zone() then
         local e = cplan and cplan.explore
         mode = mode .. "  |cff66ccffExploring|r" .. (e and string.format(" |cffaaaaaa%d/%d|r", e.total - e.left, e.total) or "")

@@ -109,15 +109,13 @@ function Fo.OpenMenu(owner)
         return
     end
     MenuUtil.CreateContextMenu(owner, function(_, root)
-        root:CreateTitle("Base the route on")
-        local f = Fo.Get()
-        if f then root:CreateButton("Clear focus (" .. Fo.Name() .. ")", function() Fo.Clear() end) end
-        local Cl = ns.Cleanup
-        if Cl.Area() then root:CreateButton("Stop cleanup (" .. Cl.Name() .. ")", function() Cl.Stop() end) end
-        local Ex = ns.Explore
-        if Ex.Zone() then root:CreateButton("Stop exploring (" .. Ex.Name() .. ")", function() Ex.Stop() end) end
-        root:CreateButton(ns.Completionist.On() and "Turn off completionist mode" or "Completionist mode (every zone, one by one)",
-            function() ns.Completionist.SetOn(not ns.Completionist.On()) end)
+        root:CreateTitle("Mode")
+        for _, style in ipairs(ns.Main.STYLES) do
+            local label = ({ leveling = "Leveling (fastest XP)", main = "Main quests (side quests on the way)",
+                             completionist = "Completionist (every zone, one by one)" })[style]
+            if style == ns.Main.Style() then label = "|cff66dd66" .. label .. "  (on)|r" end
+            root:CreateButton(label, function() ns.Main.SetStyle(style) end)
+        end
         if ns.Completionist.On() then
             for _, o in ipairs(ns.Completionist.ORDERS) do
                 if o ~= ns.Completionist.Order() then
@@ -125,6 +123,14 @@ function Fo.OpenMenu(owner)
                 end
             end
         end
+        root:CreateDivider()
+        root:CreateTitle("Base the route on")
+        local f = Fo.Get()
+        if f then root:CreateButton("Clear focus (" .. Fo.Name() .. ")", function() Fo.Clear() end) end
+        local Cl = ns.Cleanup
+        if Cl.Area() then root:CreateButton("Stop cleanup (" .. Cl.Name() .. ")", function() Cl.Stop() end) end
+        local Ex = ns.Explore
+        if Ex.Zone() then root:CreateButton("Stop exploring (" .. Ex.Name() .. ")", function() Ex.Stop() end) end
         local here = (ns.Geo.PlayerPoint() or {}).area
         if here then
             root:CreateButton("This zone (" .. tostring(ns.Geo.AreaName(here)) .. ")", function() Fo.SetZone(here) end)

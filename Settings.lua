@@ -216,9 +216,13 @@ cycler("Mode (this character)", { "normal", "hardcore" }, { "Normal", "|cffff505
     function() return ns.GetMode() end,
     function(v) ns.SetMode(v); changed(false) end,
     "Hardcore only routes quests well below your level and skips elites and dungeons. Set per character.")
-checkbox("Completionist mode (this character)", function() return ns.Completionist.On() end,
-    function(v) ns.Completionist.SetOn(v); changed(false) end,
-    "Finish every quest in a zone, grey ones too, then move to the next zone. A quest that is too dangerous waits, and the route comes back for it when it is safer. Slower than normal leveling.")
+cycler("Route mode (this character)", ns.Main.STYLES,
+    { ns.Main.STYLE_NAMES.leveling, ns.Main.STYLE_NAMES.main, ns.Main.STYLE_NAMES.completionist },
+    function() return ns.Main.Style() end,
+    function(v) ns.Main.SetStyle(v); changed(false) end,
+    "Leveling: the fastest XP. Main quests: quests that lead to a higher level zone, each zone's highest XP quests and what unlocks them come first, and side quests on the way fill the gaps. Completionist: finish every quest in a zone, grey ones too, then move to the next zone. A quest that is too dangerous waits, and the route comes back for it when it is safer. Slower than normal leveling.")
+stepper("Main quests: side quest detour", "mainDetourMinutes", 0, 15, 1,
+    "How much extra travel a side quest may cost in main quests mode. Higher takes more side quests along.", " min")
 checkbox("Completionist: explore each zone", function() return P().completionistExplore end,
     function(v) P().completionistExplore = v; changed() end,
     "Also uncover every map area of a zone before moving on. A zone above your level is explored when you come back to it.")

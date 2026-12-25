@@ -91,6 +91,7 @@ ns.defaults = {
         maxQuestLog = 20,         -- overridden by the client value when available
         chainWeight = 0.35,       -- share of follow-up quest XP credited to a quest
         classQuestBonus = 2.0,    -- score multiplier for class quests
+        mainDetourMinutes = 3,    -- main quests mode: extra travel a side quest may cost
         classChainFocus = true,   -- push class quest chains to the front of the route
         askDangerous = "class",   -- ask "now or later" for dangerous quests: "class", "all" or "off"
         stickiness = 1.15,        -- bonus for quests already in the current plan

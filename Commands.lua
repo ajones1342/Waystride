@@ -19,6 +19,7 @@ local HELP = {
     "/ws defer [level]  wait on the current step's quest until a safer level; /ws undefer [all] brings it back",
     "/ws cleanup [here|zone name|off|elite on/off|dungeon on/off]  route every quest left in a zone",
     "/ws completionist [on|off|level|history|near]  finish every quest zone by zone, coming back for dangerous ones; alone it shows progress",
+    "/ws main [on|off]  main quests first, side quests on the way; alone it lists this zone's main quests",
     "/ws explore [here|zone name|list|off]  uncover every map area of a zone, for Legacy",
     "/ws addons [warn on|off|ignore <name> [off]]  recommended addons and the login note",
     "/ws profile [list|use <name>|copy <name>|new <name>|reset|delete <name>]  settings profiles (per character)",
@@ -61,7 +62,7 @@ local function setNumber(key, v, lo, hi)
 end
 
 local MODULES = { "Core", "Util", "Geo", "State", "Harvester", "Data", "NpcIndex", "Filter", "Score", "Danger", "Group",
-    "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Gather", "Completionist", "Planner", "Travel", "SPF", "Navigation", "UI", "AutoQuest", "ItemButton",
+    "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Gather", "Completionist", "Main", "Planner", "Travel", "SPF", "Navigation", "UI", "AutoQuest", "ItemButton",
     "MapPins", "Panels", "Share", "Settings", "Commands" }
 
 local function status()
@@ -416,6 +417,10 @@ function ns.HandleCommand(msg)
             Ad.Warn(true)
             if #Ad.Missing(true) == 0 then Ad.ShowWindow() end
         end
+    elseif cmd == "main" then
+        if arg == "on" then ns.Main.SetStyle("main")
+        elseif arg == "off" then if ns.Main.On() then ns.Main.SetStyle("leveling") end
+        else for _, line in ipairs(ns.Main.Status()) do ns.Print(line) end end
     elseif cmd == "completionist" or cmd == "comp" then
         if arg == "on" or arg == "off" then ns.Completionist.SetOn(arg == "on")
         elseif ns.Completionist.ORDER_NAMES[arg] then

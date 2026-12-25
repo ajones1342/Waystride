@@ -20,6 +20,7 @@ ns.Planner = P
 
 local MAX_CANDIDATES = 60   -- best overall, travel from here included
 local PER_ZONE = 4          -- plus the best few in every zone, so other zones get a look
+local MAIN_SHARE = 0.7      -- main quests mode: share of the planning time main quests may take
 local CLUSTER_SHARE = 0.5   -- share of a new zone's other quests credited to the first one placed there
 
 -- The Hearthstone only counts for the first leg, from where you stand.
@@ -453,7 +454,12 @@ function P.Build(opts)
     end
     local cap = S.logCap or ns.profile.maxQuestLog
     local previous = {}
-    if P.plan then for id in pairs(P.plan.quests) do previous[id] = true end end
+    if P.plan and not P.forget then for id in pairs(P.plan.quests) do previous[id] = true end end
+    P.forget = nil
+
+    -- Main quests mode: which quests are main has to be known before picking.
+    local Mq = ns.Main and ns.Main.Active() and ns.Main or nil
+    if Mq then Mq.Prepare() end
 
     local F = ns.Filter
     wipe(F.assumeDone)
@@ -470,6 +476,7 @@ function P.Build(opts)
         local work = 0
         for _, st in ipairs(stops) do work = work + st.work end
         local first = stops[1].point or (stops[2] and stops[2].point)
+        if Mq then value = value * Mq.Lean(rec.id, first and first.area) end
         return { rec = rec, stops = stops, value = value, rate = value / t, active = S.active[rec.id] ~= nil,
                  localRate = value / (work + 60), area = first and first.area }
     end
@@ -531,7 +538,10 @@ function P.Build(opts)
         farExample = farExample or c.rec
         return false
     end
-    local function allowed(c) return inFocus(c) and nearEnough(c) end
+    local function allowed(c)
+        if Mq and not c.active and Mq.TooEarly(c.rec.id, level) then return false end
+        return inFocus(c) and nearEnough(c)
+    end
     do
         local kept = {}
         for _, c in ipairs(scored) do if allowed(c) then kept[#kept + 1] = c end end
@@ -684,7 +694,7 @@ function P.Build(opts)
         elseif c.active then
             route = tryInsert(route, c.stops, start, level)
             chosen[c.rec.id] = c
-        elseif #pool < MAX_CANDIDATES then
+        elseif #pool < MAX_CANDIDATES or (Mq and Mq.Is(c.rec.id)) then
             pool[#pool + 1] = c
             inPool[c.rec.id] = true
         end
@@ -779,36 +789,60 @@ function P.Build(opts)
         classSeconds = math.max(0, total - before)
     end
 
-    while true do
-        local best, bestRate, bestRoute
-        local visited = areasInRoute()
-        for _, c in ipairs(pool) do
-            local blocked = chosen[c.rec.id] ~= nil or altChosen(c.rec.id)
-            for _, m in ipairs(c.members or {}) do if chosen[m] then blocked = true end end
-            if not blocked then
-                local r, added = tryInsert(route, c.stops, start, level)
-                if (total + added <= horizon + classSeconds or #route == 0) and logFits(r, cap) then
-                    local value = c.value
-                    if c.members then value = value * chainBoost end
-                    local rate = (value + clusterBonus(c, visited)) / math.max(added, 1)
-                    if rate > (bestRate or 0) then best, bestRate, bestRoute = c, rate, r end
+    -- Keep adding the quest with the most value per extra second, up to a time limit.
+    -- only: which quests may be added. detour: the most extra travel one may cost.
+    -- floor: the least value per second one must bring.
+    local function fill(limit, only, detour, floor)
+        while true do
+            local best, bestRate, bestRoute
+            local visited = areasInRoute()
+            for _, c in ipairs(pool) do
+                local blocked = (only and not only(c)) or chosen[c.rec.id] ~= nil or altChosen(c.rec.id)
+                for _, m in ipairs(c.members or {}) do if chosen[m] then blocked = true end end
+                if not blocked then
+                    local r, added = tryInsert(route, c.stops, start, level)
+                    local near = true
+                    if detour then
+                        local work = 0
+                        for _, st in ipairs(c.stops) do work = work + (st.work or 0) end
+                        near = added - work <= detour
+                    end
+                    if near and (total + added <= limit + classSeconds or (#route == 0 and not only)) and logFits(r, cap) then
+                        local value = c.value
+                        if c.members then value = value * chainBoost end
+                        local rate = (value + clusterBonus(c, visited)) / math.max(added, 1)
+                        if rate > (bestRate or floor or 0) then best, bestRate, bestRoute = c, rate, r end
+                    end
                 end
+                U.Yield()
             end
-            U.Yield()
-        end
-        if not best then break end
-        route = bestRoute
-        total = routeTime(route, start, level)
-        if best.members then
-            nChainsChosen = nChainsChosen + 1
-            for _, m in ipairs(best.members) do
-                chosen[m] = best.entries[m]
-                unlockFrom(m)
+            if not best then break end
+            route = bestRoute
+            total = routeTime(route, start, level)
+            if best.members then
+                nChainsChosen = nChainsChosen + 1
+                for _, m in ipairs(best.members) do
+                    chosen[m] = best.entries[m]
+                    unlockFrom(m)
+                end
+            else
+                chosen[best.rec.id] = best
+                unlockFrom(best.rec.id)
             end
-        else
-            chosen[best.rec.id] = best
-            unlockFrom(best.rec.id)
         end
+    end
+    local mainShort = false
+    if Mq then
+        -- Main quests set the route and leave room for what lies along it. Then side
+        -- quests near that route. Too few of either (you are too low for the next
+        -- main quest): any quest at your level fills the rest, unless it is so far away
+        -- that grinding here is clearly better. Then a grind step closes the route.
+        fill(keepSteps and horizon or horizon * MAIN_SHARE, function(c) return Mq.Is(c.rec.id) end)
+        if #route > 0 then fill(horizon, nil, (ns.profile.mainDetourMinutes or 3) * 60) end
+        if total < horizon * 0.5 then fill(horizon, nil, nil, Mq.GrindRate(level) * 0.5) end
+        mainShort = total < horizon * 0.5
+    else
+        fill(horizon)
     end
     wipe(F.assumeDone)
 
@@ -848,6 +882,13 @@ function P.Build(opts)
                    candidates = #candidates, builtAt = time(),
                    prereqChains = #bundles, prereqChosen = nChainsChosen, available = available,
                    tooFar = farCount > 0 and { count = farCount, example = farExample and farExample.name } or nil }
+    if Mq then
+        plan.main = { main = 0, side = 0 }
+        for id in pairs(quests) do
+            local k = Mq.Is(id) and "main" or "side"
+            plan.main[k] = plan.main[k] + 1
+        end
+    end
     if focus and focus.area then
         plan.focus = focus
         -- Nothing left in the focus zone at your level: back to normal planning.
@@ -871,14 +912,18 @@ function P.Build(opts)
     end
     plan.questSteps = questSteps
     P.AddPet(plan, start)
-    if questSteps == 0 then
-        -- Nothing doable now. Find the next level where something opens up, and
+    if questSteps == 0 or mainShort then
+        -- Nothing doable now, or in main quests mode too little to do. Find the next level where something opens up, and
         -- the best place to grind until then.
         for k = 1, 5 do
             if level + k > (S.maxLevel or 60) then break end
             if #F.Candidates(level + k) > 0 then plan.unlockLevel = level + k break end
         end
-        local okSpot, spot = U.Try(ns.Dungeons.GrindSpot, level, start)
+        local spotFrom = start
+        if questSteps > 0 then
+            for _, st in ipairs(plan.steps) do if st.point and st.point.c then spotFrom = st.point end end
+        end
+        local okSpot, spot = U.Try(ns.Dungeons.GrindSpot, level, spotFrom)
         if not okSpot then ns.ReportError("grind spot", spot) spot = nil end
         if spot then
             local untilLevel = plan.unlockLevel or (level + 1)
@@ -887,7 +932,8 @@ function P.Build(opts)
                 title = "Grind to level " .. untilLevel,
                 action = string.format("Kill %s (level %d-%d)", tostring(spot.name), spot.min or 0, spot.max or 0),
                 why = plan.tooFar and string.format("Hardcore: the %d quest%s you could do now %s more than %d zones away; grinding here is safer than the trip.",
-                    plan.tooFar.count, plan.tooFar.count == 1 and "" or "s", plan.tooFar.count == 1 and "is" or "are", ns.profile.hardcoreMaxZones) or nil }
+                    plan.tooFar.count, plan.tooFar.count == 1 and "" or "s", plan.tooFar.count == 1 and "is" or "are", ns.profile.hardcoreMaxZones)
+                    or (Mq and "Few quests at your level nearby. Grinding here gets you to the next ones sooner.") or nil }
         end
     end
     return plan
@@ -1775,7 +1821,42 @@ ns.On("WS_REPLAN", function(reason, questId)
 end)
 
 ns.On("WS_PROGRESS", function() P.Advance() end)
-ns.On("ZONE_CHANGED_NEW_AREA", function() ns.Fire("WS_REPLAN", "zone") end)
+
+-- Main quests mode: going somewhere else is a choice. Once the next step is clearly
+-- further away than it was, the route is planned again from where you are, without
+-- holding on to the old one.
+local WANDER_SECONDS = 120
+local headStep, headBest
+function P.Wandered()
+    if not (ns.Main and ns.Main.Active()) or P.turnIn or ns.IsPaused() then return false end
+    if UnitOnTaxi and UnitOnTaxi("player") then return false end
+    if UnitIsDeadOrGhost and UnitIsDeadOrGhost("player") then return false end
+    if IsInInstance and IsInInstance() then return false end
+    local step, me = P.NextLocated(P.plan), Geo.PlayerPoint()
+    if not step or not me then return false end
+    local cost = Geo.TravelTime(me, step.point, ns.State.level)
+    if step ~= headStep then headStep, headBest = step, cost return false end
+    headBest = math.min(headBest, cost)
+    if cost <= headBest + WANDER_SECONDS then return false end
+    headStep, headBest = nil, nil
+    return true
+end
+
+local function checkWander(orElse)
+    if U.IsRunning("plan") then if orElse then orElse() end return end
+    local ok, away = pcall(P.Wandered)
+    if ok and away then
+        ns.Print("You left the route, so it was planned again from here.")
+        P.forget = true
+        P.Replan(false, false)
+    elseif orElse then
+        orElse()
+    end
+end
+ns.On("WS_PLAN_UPDATED", function() pcall(P.Wandered) end)
+ns.On("ZONE_CHANGED", function() checkWander() end)
+ns.On("WS_REPLAN", function(reason) if reason == "landed" then checkWander() end end)
+ns.On("ZONE_CHANGED_NEW_AREA", function() checkWander(function() ns.Fire("WS_REPLAN", "zone") end) end)
 
 ns.On("WS_READY", function()
     ns.Geo.Init()
