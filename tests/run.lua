@@ -694,6 +694,53 @@ end
 check(kinds2.train == 1, "class training stop at level 10")
 check(kinds2.vendor == 1, "vendor stop when bags are full")
 check(vplan.steps[#vplan.steps].kind == "rest", "session ends at an innkeeper")
+do
+    -- Bags full: the closest merchant leads the route until visited or skipped.
+    local Sv, P, realPlan = ns.Services, ns.Planner, ns.Planner.plan
+    local free, family = 5, 0
+    C_Container.GetContainerNumFreeSlots = function(bag) if bag == 0 then return free, 0 end return 0, family end
+    local function bags(n) free = n Sv.CheckBags() end
+    local function sells() local n = 0 for _, st in ipairs(P.plan.steps) do if st.kind == "sell" then n = n + 1 end end return n end
+    P.Replan(true)
+    local before = #P.plan.steps
+    bags(1)
+    check(sells() == 0, "sell: no card while a slot is free")
+    bags(0)
+    local s = P.plan.steps[1]
+    check(s.kind == "sell" and sells() == 1 and s.point, "sell: the card leads the route at once, got " .. tostring(s.kind))
+    check(P.NextLocated(P.plan) == s and P.Describe(s):find("^Bags full: Sell "), "sell: arrow and text point at the merchant: " .. P.Describe(s))
+    check(pcall(ns.UI.Refresh), "sell: the card renders")
+    local near = ns.NpcIndex.NearestService(ns.Geo.PlayerPoint(), "VENDOR", 10, ns.State.faction)
+    check(near and near.npc == s.point.npc, "sell: it is the closest merchant")
+    P.Replan(true)
+    local vendors = 0
+    for _, st in ipairs(P.plan.steps) do if st.kind == "vendor" then vendors = vendors + 1 end end
+    check(P.plan.steps[1].kind == "sell" and sells() == 1 and vendors == 0, "sell: a new route keeps one card in front, without a second vendor stop")
+    bags(2)
+    check(sells() == 1, "sell: one freed slot or two does not end it")
+    ns.Fire("MERCHANT_SHOW")
+    check(sells() == 0 and not Sv.selling, "sell: a merchant visit ends it")
+    bags(0) bags(1) bags(0)
+    check(sells() == 1, "sell: it comes back when the bags fill again")
+    ns.UI.Skip(Sv.SELL)
+    check(sells() == 0 and not ns.char.skipped[Sv.SELL], "sell: right-click skips it")
+    bags(0)
+    check(sells() == 0, "sell: and it stays quiet while the bags are still full")
+    bags(8) bags(0)
+    check(sells() == 1, "sell: until a slot has been free")
+    ns.profile.sellWhenFull = false
+    bags(0)
+    check(sells() == 0, "sell: can be turned off")
+    ns.profile.sellWhenFull = true
+    P.turnIn = false
+    bags(8)
+    -- A quiver with room does not make room for loot.
+    C_Container.GetContainerNumFreeSlots = function(bag) if bag == 4 then return 12, 1 end return 0, 0 end
+    check(Sv.FreeSlots() == 0, "free slots: quivers do not count")
+    C_Container.GetContainerNumFreeSlots = function() return 16, 0 end
+    Sv.CheckBags()
+    P.plan = realPlan
+end
 check(ns.Planner.Describe(vplan.steps[#vplan.steps]):find("Innkeeper Grosk"), "rest step names the innkeeper")
 ns.profile.sessionMinutes = 0
 C_Container.GetContainerNumFreeSlots = nil

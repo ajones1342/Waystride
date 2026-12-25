@@ -825,6 +825,7 @@ local function stepDone(step)
         return (ns.char.trainedLevel or 0) >= S.level
     end
     if step.kind == "vendor" or step.kind == "shop" then return ns.Services.visitedMerchant end
+    if step.kind == "sell" then return not ns.Services.selling end
     if step.kind == "rest" then return false end
     if step.kind == "explore" then
         if ns.Explore.IsExplored(step.map, step.key) then return true end
@@ -994,6 +995,23 @@ function P.TrainFirst(steps)
         end
     end
     return false
+end
+
+-- Bags full: the closest merchant leads the route, whatever kind of route it is; only a
+-- timed quest with its clock running stays ahead. Takes the stop out again once it is
+-- done. Returns whether the route changed.
+function P.PlaceSell(plan)
+    local steps, changed = plan.steps, false
+    for i = #steps, 1, -1 do
+        if steps[i].kind == "sell" then table.remove(steps, i) changed = true end
+    end
+    local ok, step = U.Try(ns.Services.SellStep, Geo.PlayerPoint(), ns.State.level)
+    if not ok then ns.ReportError("sell stop", step) step = nil end
+    if step then
+        table.insert(steps, P.AfterTimers(steps), step)
+        changed = true
+    end
+    return changed
 end
 
 -- Steps for a quest you do not have, with no pickup ahead of them in the route,
@@ -1494,6 +1512,7 @@ function P.Replan(sync, keep)
             result = { steps = {}, quests = {}, seconds = 0, xp = 0, level = ns.State.level, candidates = 0,
                        builtAt = time(), failed = tostring(result) }
         end
+        P.PlaceSell(result)
         P.plan = result
         ns.Fire("WS_PLAN_UPDATED", P.plan)
         return
@@ -1542,6 +1561,8 @@ function P.Replan(sync, keep)
             P.Replan()
             return
         end
+        P.PlaceSell(plan)
+        if plan.steps[1] then plan.steps[1].headSince = plan.steps[1].headSince or GetTime() end
         ns.Fire("WS_PLAN_UPDATED", plan)
         if P.pending then
             local k = P.pendingKeep

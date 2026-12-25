@@ -244,6 +244,7 @@ A chain is ranked on the XP of every quest in it against the time all of them ta
 - At even levels, a stop at your class trainer is added where it costs the least time.
 - Turn on Class training first (Settings, Extra stops; off by default) to train before anything else when training is due, however far the trainer is on your continent. The quests after it are chosen and ordered from the trainer. Training you missed at an even level still counts at the odd level after it. Only a timed quest with its clock running goes ahead of it.
 - When your bags are nearly full or your gear is nearly broken, a vendor or repair stop is added.
+- When your last bag slot fills, a SELL card takes the front of the route and points to the closest merchant, at any distance; the route picks up again after the visit. Quivers and other special bags do not count as free space. Right-click the card to skip it until a slot has been free again, or turn it off with "Sell card when bags are full".
 - A session length (`/ws session <minutes>`) plans exactly that long, with everything handed in, and ends at an innkeeper so you log out rested.
 - Quests in your log whose reward is a gear upgrade (3 or more item levels over what you wear) rank higher and say "Gear upgrade".
 - With Herbalism or Mining, the step card lists nodes near the next steps ("Along the way: 3 Copper Vein"). Waystride never detours for them.

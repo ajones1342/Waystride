@@ -18,6 +18,7 @@ local KIND_LABEL = {
     turnin = { "TURN IN", 0.3, 1.0, 0.4 },
     train = { "TRAIN", 0.8, 0.6, 1.0 },
     vendor = { "VENDOR", 0.9, 0.9, 0.9 },
+    sell = { "SELL", 1.0, 0.82, 0.2 },
     rest = { "END OF SESSION", 0.6, 0.8, 1.0 },
     grind = { "GRIND", 1.0, 0.55, 0.25 },
     petgrind = { "PET", 0.65, 0.9, 0.35 },
@@ -38,7 +39,7 @@ local ICONS = {
     event = "Interface\\Icons\\INV_Misc_Map_01",
 }
 local SPECIAL_ICONS = {
-    train = "Interface\\Icons\\INV_Misc_Book_09", vendor = "Interface\\Icons\\INV_Misc_Coin_02",
+    train = "Interface\\Icons\\INV_Misc_Book_09", vendor = "Interface\\Icons\\INV_Misc_Coin_02", sell = "Interface\\Icons\\INV_Misc_Coin_02",
     rest = "Interface\\Icons\\Spell_Nature_Sleep", grind = "Interface\\Icons\\Ability_Warrior_Rampage",
     petgrind = "Interface\\Icons\\Ability_Hunter_BeastTaming",
     dungeon = "Interface\\Icons\\INV_Misc_Key_14",
@@ -981,6 +982,11 @@ f:SetScript("OnUpdate", function(_, dt)
 end)
 
 function UI.Skip(questId)
+    if questId == ns.Services.SELL then
+        ns.Print("Leaving the merchant for now. The card comes back the next time your bags fill up.")
+        ns.Services.SellDone()
+        return
+    end
     -- Completionist mode: a map area you cannot reach can be left out.
     local plan = ns.Planner.plan
     if questId and questId < 0 and plan and plan.completionist then

@@ -113,6 +113,7 @@ ns.defaults = {
         trainStops = true,
         trainFirst = false,       -- opt-in: class training leads the route, however far the trainer is
         vendorStops = true,
+        sellWhenFull = true,      -- bags full: the closest merchant goes to the front of the route
         minFreeSlots = 3,
         sessionMinutes = 0,       -- 0 = no session budget
         gatherHints = true,

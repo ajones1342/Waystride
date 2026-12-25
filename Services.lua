@@ -2,6 +2,7 @@
 --   Train: at even levels, a trip to your class trainer when you are close to one;
 --   with training first on, whenever training is due and at any distance.
 --   Vendor and repair: when bags are nearly full or gear is nearly broken.
+--   Sell: when bags are full, the closest merchant goes to the front of the route.
 --   End of session: with a time budget set, the route ends at an innkeeper so you
 --   log out rested.
 -- These are inserted where they cost the least time.
@@ -79,9 +80,13 @@ function Sv.FreeSlots()
     local free = 0
     local getFree = (C_Container and C_Container.GetContainerNumFreeSlots) or GetContainerNumFreeSlots
     if not getFree then return 99 end
+    -- Right after login the bags may not be loaded yet, which is not the same as full.
+    local getSlots = C_Container and C_Container.GetContainerNumSlots
+    if getSlots and (getSlots(0) or 0) == 0 then return 99 end
     for bag = 0, 4 do
-        local n = getFree(bag)
-        if ns.Util.Usable(n) and n then free = free + n end
+        -- Quivers, ammo pouches and herb bags do not hold loot: only plain bags count.
+        local n, family = getFree(bag)
+        if ns.Util.Usable(n) and n and (family == nil or family == 0) then free = free + n end
     end
     return free
 end
@@ -98,6 +103,63 @@ end
 
 -- Special steps use negative quest IDs so the planner keeps them apart.
 Sv.TRAIN, Sv.VENDOR, Sv.REST = -1, -2, -3
+Sv.SELL = -7
+
+-- Sell when full -----------------------------------------------------------------------
+-- Starts when the last bag slot fills and ends at a merchant, or once more slots are
+-- free than "Vendor when free slots drop to". After a merchant visit or a skip it stays
+-- quiet until a slot has been free again, so bags full of things you keep do not nag.
+Sv.selling = false
+local armed = true
+
+local function greyItems()
+    local C = C_Container
+    if not (C and C.GetContainerNumSlots and C.GetContainerItemInfo) then return 0 end
+    local n = 0
+    for bag = 0, 4 do
+        for slot = 1, C.GetContainerNumSlots(bag) or 0 do
+            local info = C.GetContainerItemInfo(bag, slot)
+            if info and info.quality == 0 and not info.hasNoValue then n = n + 1 end
+        end
+    end
+    return n
+end
+
+-- The stop at the closest merchant while bags are full, or nil.
+function Sv.SellStep(from, level)
+    if not Sv.selling or not from or not ns.NpcIndex.ready then return nil end
+    local svc = ns.NpcIndex.NearestService(from, "VENDOR", level, ns.State.faction)
+    if not svc then return nil end
+    local grey = greyItems()
+    local what = grey > 0 and string.format("Sell %d grey item%s", grey, grey == 1 and "" or "s") or "Sell what you do not need"
+    return { quest = Sv.SELL, kind = "sell", point = svc.point, work = 45, title = "Bags full",
+             action = what .. " to " .. tostring(svc.name) }
+end
+
+local function setSelling(on)
+    if Sv.selling == on then return end
+    Sv.selling = on
+    local plan = ns.Planner.plan
+    if plan and ns.Planner.PlaceSell(plan) then ns.Fire("WS_PLAN_UPDATED", plan) end
+end
+
+function Sv.CheckBags()
+    local free = Sv.FreeSlots()
+    if free > 0 then armed = true end
+    if not (ns.profile.vendorStops and ns.profile.sellWhenFull) or free > ns.profile.minFreeSlots then
+        setSelling(false)
+    elseif free == 0 and armed then
+        setSelling(true)
+    end
+end
+
+-- Merchant visited or card skipped: quiet until a slot has been free again.
+function Sv.SellDone()
+    armed = false
+    setSelling(false)
+end
+
+ns.On("BAG_UPDATE_DELAYED", function() if ns.profile then Sv.CheckBags() end end)
 
 -- Add service stops to a finished route. insert(route, stops) is the planner's
 -- cheapest-insertion function and returns the new route and the seconds it added.
@@ -124,6 +186,8 @@ function Sv.Add(route, from, level, insertRaw)
     if ns.profile.vendorStops then
         local free, dura = Sv.FreeSlots(), Sv.LowestDurability()
         local need = (dura <= 0.25) and "REPAIR" or ((free <= ns.profile.minFreeSlots) and "VENDOR" or nil)
+        -- Bags full: the sell stop already leads the route.
+        if need == "VENDOR" and Sv.selling then need = nil end
         if need and ns.NpcIndex.ready then
             local svc = ns.NpcIndex.NearestService(anchor, need, level, S.faction)
             if svc then
@@ -167,6 +231,7 @@ end)
 
 ns.On("MERCHANT_SHOW", function()
     Sv.visitedMerchant = true
+    Sv.SellDone()
     ns.Fire("WS_PROGRESS")
 end)
 

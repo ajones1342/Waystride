@@ -322,6 +322,9 @@ checkbox("Class training first", function() return P().trainFirst end, function(
     "When class training is due, go to your trainer before anything else, however far it is on this continent, and plan the rest of the route from there. Only a running quest timer comes first. Needs Class training on.", 2)
 checkbox("Vendor and repair", function() return P().vendorStops end, function(v) P().vendorStops = v; changed() end,
     "Add a vendor when bags are nearly full, or a repair when gear is nearly broken.")
+checkbox("Sell card when bags are full", function() return P().sellWhenFull end,
+    function(v) P().sellWhenFull = v; ns.Services.CheckBags(); changed() end,
+    "When your last bag slot fills, the closest merchant becomes the next step, at any distance. Right-click the card to skip it until a slot has been free again. Needs Vendor and repair.", 1)
 stepper("Vendor when free slots drop to", "minFreeSlots", 0, 16, 1, nil)
 stepper("Session length (0 = off)", "sessionMinutes", 0, 240, 15, "Plan this many minutes, everything handed in, ending at an innkeeper so you log out rested.", " min")
 checkbox("Elite quests in groups", function() return P().groupElites end, function(v) P().groupElites = v; changed() end,
