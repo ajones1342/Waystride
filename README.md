@@ -265,7 +265,7 @@ A chain is ranked on the XP of every quest in it against the time all of them ta
 - Accepts and turn-ins close together are walked in the shortest order, from where you come in towards where you go next. Quest givers you are next to anyway are taken along instead of being left for a later trip, as long as your quest log has room.
 - When your last bag slot fills, a SELL card takes the front of the route and points to the closest merchant, at any distance; the route picks up again after the visit. Quivers and other special bags do not count as free space. Right-click the card to skip it until a slot has been free again, or turn it off with "Sell card when bags are full".
 - A session length (`/ws session <minutes>`) plans exactly that long, with everything handed in, and ends at an innkeeper so you log out rested.
-- Quests in your log whose reward is a gear upgrade (3 or more item levels over what you wear) rank higher and say "Gear upgrade".
+- Quests in your log whose reward is a gear upgrade (rated for your spec, see Gear) rank higher and say "Gear upgrade".
 - With Herbalism or Mining, the step card lists nodes near the next steps ("Along the way: 3 Copper Vein"). Waystride never detours for them.
 - In a group, the Group tab shows which quests your party shares.
 
@@ -295,7 +295,15 @@ Waystride accepts and turns in quests for you when you talk to a quest giver. Ho
 
 It only accepts quests Waystride would do for this character: not grey, not too high, not another race's or class's, not PvP unless you include PvP, and in hardcore not above the danger ceiling. Turn off "Only quests Waystride would do" to accept everything. Quests Waystride does not know yet (new Forever content missing from QuestieDB) are accepted in normal mode and left to you in hardcore, as are escort and ambush quests. Shared quests from party members are never accepted for you.
 
-It hands in completed quests, but never when handing in costs gold. When there are several rewards, "Upgrade, else gold" takes a gear upgrade of 3 or more item levels that your class should wear (the right armor type for your level), otherwise the reward that sells for most. "Most gold" always takes the most valuable, and "Let me choose" leaves every choice to you (`/ws reward upgrade`, `value` or `ask`).
+It hands in completed quests, but never when handing in costs gold. When there are several rewards, "Best for my spec" takes the best gear upgrade for your class and spec (see Gear), otherwise the reward that sells for most. If nothing is an upgrade but there is a trinket whose effect cannot be rated, the choice is yours. "Most gold" always takes the most valuable, and "Let me choose" leaves every choice to you and says in chat which one rates best (`/ws reward upgrade`, `value` or `ask`).
+
+## Gear
+
+Waystride rates gear by what its stats are worth to your spec while leveling: one point is about one point of your main stat. The rating shows on item tooltips with the difference to what you wear, and decides quest rewards, the "Gear upgrade" note and the vendor upgrade list. The spec is the talent tree with the most points, or your class's usual leveling spec until then; choose another in settings or with `/ws gear <spec>`. `/ws gear` lists what you wear and the upgrades in your bags.
+
+The weights are estimates for solo leveling, not simulation results. Weapons are weighed as a pair, so a two-hander has to beat main hand and off hand together. Procs, "Use:" effects, set bonuses, enchants and weapon speed are not counted. While the game has no stats for an item yet, item level decides (3 or more levels is an upgrade).
+
+Auto-equip is off by default. "Quest rewards" puts on better gear that quests gave you, "Best in my bags" any better soulbound gear you carry (`/ws gear equip off`, `quest` or `all`). It waits until you are out of combat and away from merchants, the bank, mail, trades and auctions. It never binds an item to you or ends its trade time (it tells you about the upgrade once instead), fills only empty trinket slots, keeps a tank's shield and a rogue's dagger, does not swap a hunter between bows and guns, and leaves weapons alone while you hold a fishing pole. What you take off for something weaker stays off; `/ws gear reset` allows it again. If another addon also equips gear for you, use only one of them.
 
 ## Turn-in run
 
@@ -377,6 +385,9 @@ Recorded data overrides QuestieDB for the same quest. Forever quests missing fro
 | `/ws turnin` | Start or stop a turn-in run |
 | `/ws auto on` or `off` | Accept and turn in quests automatically |
 | `/ws reward upgrade`, `value` or `ask` | How to pick among quest rewards |
+| `/ws gear` | What you wear, rated for your spec, and upgrades in your bags |
+| `/ws gear <spec>` or `/ws gear auto` | Rate gear for a spec, or go by your talents |
+| `/ws gear equip off`, `quest` or `all`, `/ws gear reset` | Auto-equip; allow items you took off again |
 | `/ws replan` (or the circular arrow button in the header) | Rebuild now |
 | `/ws skip <questId>`, `/ws unskip <questId>` or `/ws unskip all` | Skip or restore a quest |
 | `/ws why <questId>` | Explain why a quest is or is not in the route |
@@ -402,6 +413,7 @@ Confirmed in game so far: TomTom, the Shortest Path Forever handoff, the 40-ques
 - Auto flight after the 1.0.2 fix (1.0.1 and earlier stopped with an error whenever a flight map opened), flight master capture through `C_TaxiMap.GetAllTaxiNodes`, and `TakeTaxiNode` being allowed for addons on Forever
 - The quest item button's position next to a scaled or moved step list
 - Waypoint UI together with Shortest Path Forever: reported not working. `/ws diag` has a Nav line to narrow it down
+- Gear: talent points through `C_Traits.GetGroupCurrencyInfo`, stats through `C_Item.GetItemStats`, and equipping with `EquipCursorItem`
 - Reward checks (`GetNumQuestLogChoices` and `GetQuestLogItemLink` after selecting a quest) and profession detection
 - Kill XP measured from `PLAYER_XP_UPDATE`, with turn-ins told apart by the XP that `QUEST_TURNED_IN` reports
 - Quest timers through `C_QuestLog.GetQuestTimers`, with `C_QuestLog.GetTimeAllowed` as a fallback

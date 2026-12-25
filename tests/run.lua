@@ -207,7 +207,7 @@ function GetLibQuestieDB() return Lib end
 
 -- Load the addon ------------------------------------------------------------------
 local ns = {}
-local files = { "Core", "Util", "Geo", "Data/TravelData", "Data/Holidays", "Data/Explore", "State", "Harvester", "Data", "NpcIndex", "Holiday", "Filter", "Score", "Danger", "Defer", "Group", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Gather", "OnTheWay", "Pet", "Cleanup", "Explore", "Focus", "Completionist", "MainQuests", "Planner", "Travel", "SPF", "Navigation", "UI", "KillsPanel", "AutoQuest", "Offered", "ItemButton", "MapPins", "Panels", "Share", "Addons", "Settings", "Commands" }
+local files = { "Core", "Util", "Geo", "Data/TravelData", "Data/Holidays", "Data/Explore", "State", "Harvester", "Data", "NpcIndex", "Holiday", "Filter", "Score", "Danger", "Defer", "Group", "Gear", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Gather", "OnTheWay", "Pet", "Cleanup", "Explore", "Focus", "Completionist", "MainQuests", "Planner", "Travel", "SPF", "Navigation", "UI", "KillsPanel", "AutoQuest", "Offered", "ItemButton", "MapPins", "Panels", "Share", "Addons", "Settings", "Commands" }
 for _, f in ipairs(files) do
     local chunk = assert(loadfile(f .. ".lua"))
     chunk("Waystride", ns)
@@ -2470,6 +2470,238 @@ do
 
     ns.Print, ns.Planner.plan, ns.char.routeSeed = realPrint, savedPlan, nil
 end
+
+-- Gear ratings, reward choice by spec, and auto-equip (a function: the main chunk is near Lua's 200 locals)
+;(function()
+    local G = ns.Gear
+    local keep = { GetItemInfo = GetItemInfo, inv = GetInventoryItemLink, C_Container = C_Container, C_Item = C_Item, print = ns.Print,
+                   after = C_Timer.After, classFile = ns.State.classFile, level = ns.State.level, equip = ns.profile.autoEquip,
+                   combat = InCombatLockdown, time = GetTime, spec = ns.char.gearSpec, reward = ns.profile.rewardChoice }
+    local items, worn, bag, cursor, said, moves, combat, clock = {}, {}, {}, nil, {}, 0, false, 1000
+    ns.Print = function(m) said[#said + 1] = m end
+    InCombatLockdown = function() return combat end
+    GetTime = function() clock = clock + 0.01 return clock end
+    local function item(id, loc, class, sub, stats, extra)
+        local link = "item:" .. id
+        items[link] = { loc = loc, class = class, sub = sub, stats = stats, bind = 1, price = 10, req = 1, ilvl = 10 }
+        for k, v in pairs(extra or {}) do items[link][k] = v end
+        return link
+    end
+    GetItemInfo = function(l) local i = items[l] if not i then return nil end
+        return l, l, 2, i.ilvl, i.req, "", "", 1, i.loc, 0, i.price, i.class, i.sub, i.bind end
+    C_Item = { GetItemStats = function(l) return items[l] and items[l].stats end }
+    GetInventoryItemLink = function(_, slot) return worn[slot] end
+    C_Container = {
+        GetContainerNumSlots = function(b) return b == 0 and 16 or 0 end,
+        GetContainerNumFreeSlots = function(b) if b ~= 0 then return 0, 0 end local n = 16 for _ in pairs(bag) do n = n - 1 end return n, 0 end,
+        GetContainerItemInfo = function(b, s) local e = b == 0 and bag[s]
+            return e and { hyperlink = e.link, itemID = tonumber(e.link:match("%d+")), isBound = not e.unbound, quality = 2 } or nil end,
+        PickupContainerItem = function(_, s) cursor = s end,
+    }
+    GetCursorInfo = function() return cursor and "item" or nil end
+    ClearCursor = function() cursor = nil end
+    local function put(link) for s = 1, 16 do if not bag[s] then bag[s] = { link = link } return s end end end
+    local function wear(slot, link) worn[slot] = link; ns.Fire("PLAYER_EQUIPMENT_CHANGED", slot) end
+    local refuse
+    EquipCursorItem = function(slot)
+        moves = moves + 1
+        if refuse then return end
+        local e = bag[cursor]
+        bag[cursor], cursor = nil, nil
+        if worn[slot] then put(worn[slot]) end
+        -- The whole swap happens first, then the events.
+        local other = slot == 16 and 17 or slot == 17 and 16
+        local twoHands = slot == 16 and e.link or worn[16]
+        local clears = other and worn[other] and twoHands and items[twoHands].loc == "INVTYPE_2HWEAPON"
+        if clears then put(worn[other]); worn[other] = nil end
+        worn[slot] = e.link
+        if clears then wear(other, nil) end
+        wear(slot, e.link)
+    end
+    local function reset(cls, spec, level)
+        worn, bag, cursor, said, moves, combat, refuse = {}, {}, nil, {}, 0, false, nil
+        ns.profile.autoEquip = "off"
+        ns.State.classFile, ns.State.level = cls, level or 20
+        ns.char.gearLeave, ns.char.questGear = nil, nil
+        G.Forget(true); G.SetSpec(spec or "auto"); G.ResetLeft()
+        ns.Fire("PLAYER_ENTERING_WORLD")
+    end
+    local function has(link) for _, e in pairs(bag) do if e.link == link then return true end end return false end
+    local function near(a, b) return a and math.abs(a - b) < 0.01 end
+
+    -- Every class: three specs, sane weights, a default
+    for cls, specs in pairs(G.WEIGHTS) do
+        ns.State.classFile = cls
+        local spec, from = G.Spec()
+        check(#specs == 3 and spec and from == "default", cls .. " has three specs and a leveling default")
+    end
+
+    -- Stats: rating to percent, spell damage counts as healing, ranged DPS apart
+    reset("WARRIOR", "arms")
+    local ring = item(1, "INVTYPE_FINGER", 4, 0, { ITEM_MOD_CRIT_RATING_SHORT = 14, ITEM_MOD_STRENGTH_SHORT = 2 })
+    check(near(G.Rating(ring), 15), "14 crit rating is 1% (13) plus 2 strength: " .. tostring(G.Rating(ring)))
+    local robe = item(2, "INVTYPE_CHEST", 4, 1, { ITEM_MOD_SPELL_DAMAGE_DONE_SHORT = 10, RESISTANCE0_NAME = 20 })
+    check(G.Stats(robe).HEAL == 10 and G.Stats(robe).ARMOR == 20, "damage and healing counts for both")
+    local bow = item(3, "INVTYPE_RANGED", 2, 2, { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 10 })
+    check(near(G.Rating(bow), 2), "a warrior's bow is not rated like a sword")
+
+    -- Spec: talents, then your own choice
+    local spent = { 5, 11, 0 }
+    C_ClassTalents = { GetActiveConfigID = function() return 7 end }
+    C_Traits = { GetConfigInfo = function() return { treeIDs = { 1 } } end,
+        GetGroupDisplayInfoByTreeID = function() return { { groupID = 50 }, { groupID = 40 }, { groupID = 60 } } end,
+        GetGroupCurrencyInfo = function() return { { traitNodeGroupID = 40, currencyInfos = { { spent = spent[2] } } },
+            { traitNodeGroupID = 50, currencyInfos = { { spent = spent[1] } } }, { traitNodeGroupID = 60, currencyInfos = {} } } end }
+    reset("WARRIOR")
+    local spec, from = G.Spec()
+    check(spec.key == "fury" and from == "talents", "spec comes from the tree with the most points")
+    spent = { 5, 5, 0 }; ns.Fire("TRAIT_CONFIG_UPDATED")
+    check(select(2, G.Spec()) == "default", "a tie falls back to the leveling spec")
+    ns.HandleCommand("gear protection")
+    spec, from = G.Spec()
+    check(spec.key == "protection" and from == "chosen", "/ws gear <spec> picks the spec")
+    check(not G.SetSpec("frost"), "another class's spec is refused")
+    C_ClassTalents, C_Traits = nil, nil
+
+    -- The same two rewards, two specs, two answers
+    local str = item(10, "INVTYPE_CHEST", 4, 1, { ITEM_MOD_STRENGTH_SHORT = 8 })
+    local heal = item(11, "INVTYPE_CHEST", 4, 1, { ITEM_MOD_INTELLECT_SHORT = 8, ITEM_MOD_SPIRIT_SHORT = 3 }, { price = 500 })
+    local function choose(...) local l = { ... } return ns.AutoQuest.ChooseReward(#l, function(i) return l[i] end) end
+    ns.profile.rewardChoice = "upgrade"
+    reset("PALADIN", "retribution"); check(choose(str, heal) == 1, "retribution takes strength")
+    reset("PALADIN", "holy")
+    local idx, why, gain = choose(str, heal)
+    check(idx == 2 and why == "upgrade" and gain:find("for Holy"), "holy takes intellect: " .. tostring(why) .. " " .. tostring(gain))
+    ns.profile.rewardChoice = "ask"
+    idx, why = choose(str, heal)
+    check(idx == nil and why:find("item:11", 1, true), "ask names the best one and leaves the choice")
+    ns.profile.rewardChoice = "value"
+    reset("PALADIN", "retribution"); check(choose(str, heal) == 2, "most gold ignores ratings")
+    ns.profile.rewardChoice = "upgrade"
+    local great = item(12, "INVTYPE_CHEST", 4, 1, { ITEM_MOD_STRENGTH_SHORT = 30 })
+    wear(5, great)
+    idx, why = choose(str, heal); check(idx == 2 and why == "sells for most", "no upgrade: the most valuable")
+    local trinket = item(13, "INVTYPE_TRINKET", 4, 0, {})
+    worn[13], worn[14] = ring, ring
+    check(choose(str, trinket) == nil, "a trinket it cannot rate is left to you")
+    worn[13], worn[14] = nil, nil
+    local plate = item(14, "INVTYPE_CHEST", 4, 4, { ITEM_MOD_STRENGTH_SHORT = 90 })
+    check(G.Compare(plate) == nil, "plate below 40 is not an option")
+    local high = item(15, "INVTYPE_CHEST", 4, 1, { ITEM_MOD_STRENGTH_SHORT = 90 }, { req = 30 })
+    check(G.Compare(high) == nil, "gear above your level is not an option")
+
+    -- Weapons are weighed as a pair
+    reset("WARRIOR", "arms")
+    local sword = item(20, "INVTYPE_WEAPON", 2, 7, { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 10 })
+    local shield = item(21, "INVTYPE_SHIELD", 4, 6, { RESISTANCE0_NAME = 400, ITEM_MOD_STAMINA_SHORT = 4 })
+    local axe2 = item(22, "INVTYPE_2HWEAPON", 2, 1, { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 15 })
+    local axeBad = item(23, "INVTYPE_2HWEAPON", 2, 1, { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 10.5 })
+    worn[16], worn[17] = sword, shield; G.Forget()
+    local c = G.Compare(axe2)
+    check(c.upgrade and near(c.gain, 105 - (70 + 6 + 1.8)), "a two-hander is weighed against both hands: " .. c.text)
+    check(not G.Compare(axeBad).upgrade, "a two-hander that only beats the main hand is no upgrade")
+    ns.profile.autoEquip = "all"; put(axe2); G.Run()
+    check(worn[16] == axe2 and not worn[17] and has(sword) and has(shield), "auto-equip swaps the pair for the two-hander")
+    check(moves == 1, "and does not swap back, moves " .. moves)
+    G.SetSpec("protection")
+    reset("WARRIOR", "protection"); worn[16], worn[17] = sword, shield; G.Forget()
+    ns.profile.autoEquip = "all"; put(axe2); G.Run()
+    check(worn[16] == sword, "a tank keeps the shield")
+    -- A pair waiting in the bags replaces a two-hander, one hand at a time
+    reset("WARRIOR", "protection"); worn[16] = axeBad; ns.Fire("PLAYER_ENTERING_WORLD")
+    local good = item(24, "INVTYPE_WEAPON", 2, 7, { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 9 })
+    put(good); put(shield); ns.profile.autoEquip = "all"; G.Run()
+    check(worn[16] == good and worn[17] == shield, "sword and shield replace a two-hander: " .. tostring(worn[16]) .. " " .. tostring(worn[17]))
+    -- Something in your bags is not this item's gain
+    reset("WARRIOR", "arms"); worn[16] = good; put(axe2); G.Forget()
+    local held = item(25, "INVTYPE_HOLDABLE", 4, 0, { ITEM_MOD_STAMINA_SHORT = 1 })
+    check(not G.Compare(held).upgrade, "a trinket of an off hand gets no credit for the axe in your bags")
+    -- No room for the off hand
+    reset("WARRIOR", "arms"); worn[16], worn[17] = sword, shield; put(axe2)
+    for _ = 2, 16 do put(item(99, "INVTYPE_NON_EQUIP", 15, 0, {})) end
+    ns.profile.autoEquip = "all"; G.Forget(); G.Run()
+    check(moves == 0, "full bags: the two-hander waits")
+
+    -- Auto-equip rules
+    reset("ROGUE", "combat")
+    local r1 = item(30, "INVTYPE_FINGER", 4, 0, { ITEM_MOD_AGILITY_SHORT = 5 })
+    local r2 = item(31, "INVTYPE_FINGER", 4, 0, { ITEM_MOD_AGILITY_SHORT = 1 })
+    local r3 = item(32, "INVTYPE_FINGER", 4, 0, { ITEM_MOD_AGILITY_SHORT = 3 })
+    worn[11], worn[12] = r1, r2; put(r3)
+    ns.Fire("BAG_UPDATE_DELAYED"); check(moves == 0, "off by default: nothing is equipped")
+    combat = true; ns.profile.autoEquip = "all"; ns.Fire("BAG_UPDATE_DELAYED"); check(moves == 0, "nothing moves in combat")
+    MerchantFrame = { IsShown = function() return true end }
+    combat = false; ns.Fire("PLAYER_REGEN_ENABLED"); check(moves == 0, "nothing moves at a merchant")
+    MerchantFrame = nil; ns.Fire("MERCHANT_CLOSED")
+    check(worn[11] == r1 and worn[12] == r3 and moves == 1, "the weaker ring is replaced once you are free")
+    -- You take it off again: it stays off
+    for s, e in pairs(bag) do if e.link == r2 then bag[s] = nil end end
+    put(r3); wear(12, r2); ns.Fire("BAG_UPDATE_DELAYED")
+    check(worn[12] == r2 and moves == 1, "what you take off for something weaker stays off")
+    G.ResetLeft(); check(worn[12] == r3, "/ws gear reset allows it again")
+    -- Bind on equip: told once, never put on
+    reset("ROGUE", "combat"); worn[12], worn[11] = r2, r1; ns.Fire("PLAYER_ENTERING_WORLD")
+    local boe = item(33, "INVTYPE_FINGER", 4, 0, { ITEM_MOD_AGILITY_SHORT = 9 }, { bind = 2 })
+    bag[1] = { link = boe, unbound = true }; said = {}
+    ns.profile.autoEquip = "all"; G.Run(); G.Run()
+    check(moves == 0 and #said == 1 and said[1]:find("bind", 1, true), "an unbound upgrade is mentioned once, not equipped")
+    -- Quest rewards only
+    reset("ROGUE", "combat"); worn[11], worn[12] = r2, r2; ns.Fire("PLAYER_ENTERING_WORLD")
+    ns.profile.autoEquip = "quest"; put(r3); G.Run(); check(moves == 0, "quest mode leaves other loot alone")
+    local oldN, oldL, oldR = GetNumQuestChoices, GetQuestItemLink, GetNumQuestRewards
+    GetNumQuestChoices = function() return 0 end
+    GetNumQuestRewards = function() return 1 end
+    GetQuestItemLink = function(kind) return kind == "reward" and r1 or nil end
+    ns.Fire("QUEST_COMPLETE"); put(r1); ns.Fire("BAG_UPDATE_DELAYED")
+    check((worn[11] == r1 or worn[12] == r1) and has(r3), "quest mode puts on the quest reward")
+    GetNumQuestChoices, GetQuestItemLink, GetNumQuestRewards = oldN, oldL, oldR
+    -- The game refuses, and another addon that disagrees
+    reset("ROGUE", "combat"); put(r1); refuse = true; ns.profile.autoEquip = "all"
+    for _ = 1, 6 do G.Run() end
+    check(moves == 2 and not cursor, "gives up after two refusals with an empty cursor, tried " .. moves)
+    reset("ROGUE", "combat"); worn[11], worn[12] = r1, r2; ns.Fire("PLAYER_ENTERING_WORLD"); put(r3); ns.profile.autoEquip = "all"; G.Run()
+    for _ = 1, 5 do
+        for s, e in pairs(bag) do if e.link == r2 then bag[s] = nil; put(worn[12]); wear(12, r2) end end
+        ns.Fire("BAG_UPDATE_DELAYED")
+    end
+    check(moves == 1, "does not trade places forever with another gear addon, moves " .. moves)
+    -- Hunter: no gun with arrows; no weapon swaps while fishing
+    reset("HUNTER", "beast-mastery")
+    local gun = item(40, "INVTYPE_RANGEDRIGHT", 2, 3, { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 20 })
+    local bow2 = item(41, "INVTYPE_RANGED", 2, 2, { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 15 })
+    worn[18] = bow; put(gun); put(bow2); ns.profile.autoEquip = "all"; G.Forget(); G.Run()
+    check(worn[18] == bow2, "takes the bow, not the gun it has no bullets for")
+    reset("HUNTER", "survival")
+    worn[16] = item(42, "INVTYPE_2HWEAPON", 2, 20, {}); put(axe2); ns.profile.autoEquip = "all"; G.Forget(); G.Run()
+    check(moves == 0, "keeps the fishing pole in hand")
+
+    -- Spellbook proficiency beats the class table; red tooltip lines rule an item out
+    reset("SHAMAN", "enhancement"); worn[16] = nil
+    local book = { [198] = true, [227] = true }
+    C_SpellBook = { IsSpellKnown = function(id) return book[id] or false end }
+    G.Forget(true); check(G.Compare(axe2) == nil, "an unlearned two-handed axe is not an option")
+    book[197] = true; ns.Fire("SPELLS_CHANGED"); check(G.Compare(axe2) ~= nil, "it is once learned")
+    C_SpellBook = nil; G.Forget(true)
+    C_TooltipInfo = { GetHyperlink = function() return { lines = { { leftText = "Classes: Mage", leftColor = { r = 1, g = 0.125, b = 0.125 } } } } end }
+    check(G.Compare(axe2) == nil, "a red tooltip line rules it out")
+    C_TooltipInfo = nil; G.Forget(true)
+
+    -- Tooltip and status text
+    reset("ROGUE", "combat"); worn[11], worn[12] = r1, r2; put(r3)
+    check((G.TooltipLine(r3) or ""):find("3.0 for Combat", 1, true) and G.TooltipLine(r3):find("+2.0", 1, true), "tooltip shows rating and gain: " .. tostring(G.TooltipLine(r3)))
+    check(not G.TooltipLine(r1):find("%("), "worn items show the rating alone")
+    local text = table.concat(G.Status(), "\n")
+    check(text:find("Total: 6.0", 1, true) and text:find("Upgrade in your bags: item:32", 1, true), "/ws gear lists the total and bag upgrades")
+    said = {}; ns.HandleCommand("gear equip quest"); check(ns.profile.autoEquip == "quest", "/ws gear equip quest")
+    ns.HandleCommand("gear nonsense"); check(said[#said]:find("combat", 1, true) ~= nil, "a wrong spec lists the choices")
+
+    GetItemInfo, GetInventoryItemLink, C_Container, C_Item, ns.Print = keep.GetItemInfo, keep.inv, keep.C_Container, keep.C_Item, keep.print
+    InCombatLockdown, GetTime, C_Timer.After = keep.combat, keep.time, keep.after
+    GetCursorInfo, ClearCursor, EquipCursorItem = nil, nil, nil
+    ns.State.classFile, ns.State.level, ns.profile.autoEquip, ns.char.gearSpec, ns.profile.rewardChoice = keep.classFile, keep.level, keep.equip, keep.spec, keep.reward
+    ns.char.gearLeave, ns.char.questGear = nil, nil
+    G.Forget(true)
+end)()
 
 print(string.format("\n%d passed, %d failed", passes, failures))
 os.exit(failures == 0 and 0 or 1)

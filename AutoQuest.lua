@@ -6,7 +6,7 @@
 -- (new Forever content not in QuestieDB yet) are accepted in normal mode and left
 -- to you in hardcore, as are escort and ambush quests.
 -- Turn in: completed quests, unless handing in costs gold.
--- Rewards: with several to choose from, take a clear upgrade your class can use,
+-- Rewards: with several to choose from, take the best upgrade for your spec (Gear.lua),
 -- else the one that sells for most, or leave the choice to you (setting).
 -- Hold Shift when talking to a quest giver to do it yourself.
 
@@ -57,81 +57,32 @@ end
 
 -- Rewards -----------------------------------------------------------------------
 
--- The armor type each class should wear (item subclass: 1 cloth, 2 leather, 3 mail, 4 plate).
-local BEST_ARMOR = {
-    WARRIOR = function(l) return l >= 40 and 4 or 3 end, PALADIN = function(l) return l >= 40 and 4 or 3 end,
-    HUNTER = function(l) return l >= 40 and 3 or 2 end, SHAMAN = function(l) return l >= 40 and 3 or 2 end,
-    ROGUE = function() return 2 end, DRUID = function() return 2 end,
-    PRIEST = function() return 1 end, MAGE = function() return 1 end, WARLOCK = function() return 1 end,
-}
-local ARMOR_SLOTS = { INVTYPE_HEAD = true, INVTYPE_SHOULDER = true, INVTYPE_CHEST = true, INVTYPE_ROBE = true,
-                      INVTYPE_WAIST = true, INVTYPE_LEGS = true, INVTYPE_FEET = true, INVTYPE_WRIST = true,
-                      INVTYPE_HAND = true }
-local SLOT_FOR = {
-    INVTYPE_HEAD = { 1 }, INVTYPE_NECK = { 2 }, INVTYPE_SHOULDER = { 3 }, INVTYPE_CHEST = { 5 }, INVTYPE_ROBE = { 5 },
-    INVTYPE_WAIST = { 6 }, INVTYPE_LEGS = { 7 }, INVTYPE_FEET = { 8 }, INVTYPE_WRIST = { 9 }, INVTYPE_HAND = { 10 },
-    INVTYPE_FINGER = { 11, 12 }, INVTYPE_TRINKET = { 13, 14 }, INVTYPE_CLOAK = { 15 },
-    INVTYPE_WEAPON = { 16, 17 }, INVTYPE_2HWEAPON = { 16 }, INVTYPE_WEAPONMAINHAND = { 16 },
-    INVTYPE_WEAPONOFFHAND = { 17 }, INVTYPE_HOLDABLE = { 17 }, INVTYPE_SHIELD = { 17 },
-    INVTYPE_RANGED = { 18 }, INVTYPE_RANGEDRIGHT = { 18 }, INVTYPE_THROWN = { 18 },
-}
-
-local function ilvl(link)
-    if not link then return 0 end
-    if C_Item and C_Item.GetDetailedItemLevelInfo then
-        local ok, v = pcall(C_Item.GetDetailedItemLevelInfo, link)
-        if ok and v then return v end
-    end
-    return select(4, GetItemInfo(link)) or 0
-end
-
-local function usable(link, equipLoc, classId, subclassId)
-    if C_Item and C_Item.IsUsableItem then
-        local ok, can = pcall(C_Item.IsUsableItem, link)
-        if ok and can == false then return false end
-    end
-    if ARMOR_SLOTS[equipLoc] and classId == 4 then -- armor
-        local best = BEST_ARMOR[ns.State.classFile]
-        if best and subclassId ~= best(ns.State.level) then return false end
-    end
-    return true
-end
-
--- Item levels gained by equipping this item, when it is gear your class should
--- wear in a slot it fits; nil otherwise. Shared with vendor upgrade checks.
-function AQ.UpgradeGain(link)
-    local _, _, _, _, _, _, _, _, equipLoc, _, _, classId, subclassId = GetItemInfo(link)
-    local slots = equipLoc and SLOT_FOR[equipLoc]
-    if not slots or not usable(link, equipLoc, classId, subclassId) then return nil end
-    local mine = math.huge
-    for _, slot in ipairs(slots) do mine = math.min(mine, ilvl(GetInventoryItemLink("player", slot))) end
-    if mine == math.huge then mine = 0 end
-    return ilvl(link) - mine
-end
-
 -- Index of the reward to take, or nil to let the player choose. Also the reason.
+-- Which one is the best gear for your class and spec is Gear.lua's call.
 function AQ.ChooseReward(count, linkFor)
     if count <= 1 then return count == 1 and 1 or nil, "only one" end
     local mode = ns.profile.rewardChoice
-    if mode == "ask" then return nil, "your choice" end
-    local bestUp, bestGain, bestValue, bestPrice = nil, 0, nil, -1
+    local prices = {}
     for i = 1, count do
         local link = linkFor(i)
-        if not link then return nil, "reward info not loaded" end
-        local _, _, _, _, _, _, _, _, equipLoc, _, price, classId, subclassId = GetItemInfo(link)
-        if equipLoc == nil and classId == nil then return nil, "reward info not loaded" end
-        local slots = equipLoc and SLOT_FOR[equipLoc]
-        if mode == "upgrade" and slots and usable(link, equipLoc, classId, subclassId) then
-            local mine = math.huge
-            for _, slot in ipairs(slots) do mine = math.min(mine, ilvl(GetInventoryItemLink("player", slot))) end
-            if mine == math.huge then mine = 0 end
-            local gain = ilvl(link) - mine
-            if gain >= 3 and gain > bestGain then bestUp, bestGain = i, gain end
-        end
-        if (price or 0) > bestPrice then bestValue, bestPrice = i, price or 0 end
+        local _, _, _, _, _, _, _, _, equipLoc, _, price, classId = GetItemInfo(link or 0)
+        if not link or (equipLoc == nil and classId == nil) then return nil, "reward info not loaded" end
+        prices[i] = price or 0
     end
-    if bestUp then return bestUp, "upgrade" end
-    if bestPrice > 0 then return bestValue, "sells for most" end
+    if mode ~= "value" then
+        local best, c, unsure = ns.Gear.BestReward(count, linkFor)
+        if mode == "ask" then
+            return nil, best and string.format("your choice; best for your spec: %s, %s", linkFor(best), c.text) or "your choice"
+        end
+        if best then
+            local spec = ns.Gear.Spec()
+            return best, "upgrade", c.text .. (spec and not c.byLevel and " for " .. spec.name or "")
+        end
+        if unsure then return nil, "a trinket's effect cannot be rated" end
+    end
+    local value
+    for i = 1, count do if prices[i] > 0 and (not value or prices[i] > prices[value]) then value = i end end
+    if value then return value, "sells for most" end
     return nil, "your choice"
 end
 
@@ -204,14 +155,15 @@ ns.On("QUEST_COMPLETE", function()
         return
     end
     local count = GetNumQuestChoices and GetNumQuestChoices() or 0
-    local choice, why = AQ.ChooseReward(count, function(i) return GetQuestItemLink("choice", i) end)
+    local choice, why, gain = AQ.ChooseReward(count, function(i) return GetQuestItemLink("choice", i) end)
     if count > 1 and not choice then
         say("pick a reward yourself (" .. why .. ").")
         return
     end
+    local link = count > 1 and GetQuestItemLink("choice", choice) or nil
     C_Timer.After(0.05, function()
         GetQuestReward(count > 0 and choice or nil)
-        if count > 1 then say("took reward " .. choice .. " (" .. why .. ").") end
+        if count > 1 then say(string.format("took %s (%s%s).", link or ("reward " .. choice), why, gain and ", " .. gain or "")) end
     end)
 end)
 

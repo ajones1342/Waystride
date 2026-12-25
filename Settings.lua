@@ -341,10 +341,25 @@ checkbox("Turn in quests", function() return P().autoTurnIn end, function(v) P()
     "Hand in completed quests. Never when handing in costs gold.", 2)
 checkbox("Only quests Waystride would do", function() return P().autoAcceptOnlyRoute end, function(v) P().autoAcceptOnlyRoute = v end,
     "Skip quests that are grey, too high, PvP, unsafe in hardcore, or otherwise not for this character.")
-cycler("Reward choice", { "upgrade", "value", "ask" }, { "Upgrade, else gold", "Most gold", "Let me choose" },
+cycler("Quest reward", { "upgrade", "value", "ask" }, { "Best for my spec", "Most gold", "Let me choose" },
     function() return P().rewardChoice end, function(v) P().rewardChoice = v end,
-    "With several rewards: take a clear gear upgrade your class can wear (3+ item levels), else the one that sells for most; or always choose yourself.")
+    "With several rewards: take the best gear upgrade for your class and spec, else the one that sells for most. Most gold always takes the most valuable. Let me choose leaves it to you and says in chat which one rates best.")
 checkbox("Say what was done in chat", function() return P().autoQuestChat end, function(v) P().autoQuestChat = v end)
+
+section("Gear")
+do
+    local values, names = ns.Gear.SpecChoices()
+    cycler("Rate gear for (this character)", values, names,
+        function() return ns.char and ns.char.gearSpec or "auto" end,
+        function(v) ns.Gear.SetSpec(v); changed(false) end,
+        "The spec whose stats count. From talents uses the tree with the most points, or your class's usual leveling spec before you have any.")
+end
+cycler("Auto-equip", ns.Gear.EQUIP, { ns.Gear.EQUIP_NAMES.off, ns.Gear.EQUIP_NAMES.quest, ns.Gear.EQUIP_NAMES.all },
+    function() return P().autoEquip end, function(v) ns.Gear.SetEquip(v) end,
+    "Put on better gear when you are out of combat. Quest rewards: only what quests gave you. Best in my bags: any soulbound upgrade you carry. "
+    .. "It never binds an item to you, leaves trinkets alone unless the slot is empty, and leaves off what you take off for something weaker.")
+checkbox("Gear rating on item tooltips", function() return P().gearTooltip end, function(v) P().gearTooltip = v end,
+    "Show what an item is worth to your spec, and how it compares with what you wear.")
 
 section("Professions and shopping")
 checkbox("Profession training stops", function() return P().professionStops end, function(v) P().professionStops = v; changed() end,

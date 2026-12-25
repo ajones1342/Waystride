@@ -30,6 +30,7 @@ Score.lua
 Danger.lua
 Defer.lua
 Group.lua
+Gear.lua
 Rewards.lua
 Graph.lua
 Dungeons.lua

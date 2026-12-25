@@ -113,7 +113,7 @@ C_Map.GetBestMapForUnit = function() return playerMap end
 C_Map.GetPlayerMapPosition = function() return CreateVector2D(playerX, playerY) end
 
 local ns = {}
-for _, f in ipairs({ "Core", "Util", "Geo", "Data/TravelData", "Data/Holidays", "Data/Explore", "State", "Harvester", "Data", "NpcIndex", "Holiday", "Filter", "Score", "Danger", "Defer", "Group", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Gather", "OnTheWay", "Pet", "Cleanup", "Explore", "Focus", "Completionist", "MainQuests", "Planner", "Travel", "SPF", "Navigation", "UI", "KillsPanel", "AutoQuest", "Offered", "ItemButton", "MapPins", "Panels", "Share", "Addons", "Settings", "Commands" }) do
+for _, f in ipairs({ "Core", "Util", "Geo", "Data/TravelData", "Data/Holidays", "Data/Explore", "State", "Harvester", "Data", "NpcIndex", "Holiday", "Filter", "Score", "Danger", "Defer", "Group", "Gear", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Gather", "OnTheWay", "Pet", "Cleanup", "Explore", "Focus", "Completionist", "MainQuests", "Planner", "Travel", "SPF", "Navigation", "UI", "KillsPanel", "AutoQuest", "Offered", "ItemButton", "MapPins", "Panels", "Share", "Addons", "Settings", "Commands" }) do
     assert(loadfile(addonDir .. "/" .. f .. ".lua"))("Waystride", ns)
 end
 ns.Fire("ADDON_LOADED", "Waystride")

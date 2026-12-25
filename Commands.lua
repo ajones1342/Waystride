@@ -38,7 +38,8 @@ local HELP = {
     "/ws arrow auto|spf|tomtom|blizzard|own|off  choose navigation (spf = Shortest Path Forever)",
     "/ws autoflight on|off  take the best flight automatically at flight masters",
     "/ws auto on|off  accept and turn in quests automatically (hold Shift to skip once)",
-    "/ws reward upgrade|value|ask  how to pick among quest rewards",
+    "/ws reward upgrade|value|ask  how to pick among quest rewards (upgrade: best for your spec)",
+    "/ws gear [auto|<spec>|equip off/quest/all|reset]  gear ratings, the spec they are for, and auto-equip",
     "/ws turnin  plan the fastest trip to hand in every completed quest (again to stop)",
     "/ws replan  rebuild the route now",
     "/ws skip <questId>, /ws unskip <questId|all>",
@@ -62,7 +63,7 @@ local function setNumber(key, v, lo, hi)
 end
 
 local MODULES = { "Core", "Util", "Geo", "State", "Harvester", "Data", "NpcIndex", "Filter", "Score", "Danger", "Group",
-    "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Gather", "Completionist", "Main", "Planner", "Travel", "SPF", "Navigation", "UI", "AutoQuest", "ItemButton",
+    "Gear", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Gather", "Completionist", "Main", "Planner", "Travel", "SPF", "Navigation", "UI", "AutoQuest", "ItemButton",
     "MapPins", "Panels", "Share", "Settings", "Commands" }
 
 local function status()
@@ -587,6 +588,22 @@ function ns.HandleCommand(msg)
             ns.Print("Reward choice: " .. v)
         else
             ns.Print("Reward choice is upgrade, value or ask.")
+        end
+    elseif cmd == "gear" then
+        local word, rest = arg:lower():match("^(%S*)%s*(.-)$")
+        if word == "" then
+            for _, l in ipairs(ns.Gear.Status()) do ns.Print(l) end
+        elseif word == "equip" then
+            if ns.Gear.SetEquip(rest) then ns.Print("Auto-equip: " .. ns.Gear.EQUIP_NAMES[rest] .. ".")
+            else ns.Print("Auto-equip is off, quest or all.") end
+        elseif word == "reset" then
+            ns.Gear.ResetLeft()
+            ns.Print("Auto-equip may use items you had taken off again.")
+        elseif ns.Gear.SetSpec((arg:lower():gsub("%s+", "-"))) then
+            ns.Print("Gear is rated for " .. ns.Gear.Spec().name .. ".")
+        else
+            local values = ns.Gear.SpecChoices()
+            ns.Print("Rate gear for: " .. table.concat(values, ", ") .. ".")
         end
     elseif cmd == "autoflight" then
         ns.profile.autoFlight = onoff(arg)

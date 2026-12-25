@@ -251,8 +251,8 @@ function Sh.Upgrades()
         if info and info.link and not info.hasExtendedCost and info.isUsable ~= false then
             local _, _, _, _, reqLevel = GetItemInfo(info.link)
             if (reqLevel or 0) <= (ns.State.level or 1) and (info.price or 0) <= money * (ns.profile.upgradeBudget or 50) / 100 then
-                local gain = ns.AutoQuest.UpgradeGain(info.link)
-                if gain and gain >= 3 then out[#out + 1] = { index = i, link = info.link, gain = gain, price = info.price } end
+                local c = ns.Gear.Compare(info.link)
+                if c and c.upgrade then out[#out + 1] = { index = i, link = info.link, gain = c.gain, text = c.text, price = info.price } end
             end
         end
     end
@@ -330,7 +330,7 @@ function Sh.ShowPanel(lines, upgrades)
         end
         b:ClearAllPoints()
         b:SetPoint("TOPLEFT", 8, y)
-        b:SetText(string.format("Buy %s (+%d)", up.link, up.gain))
+        b:SetText(string.format("Buy %s (%s)", up.link, up.text))
         b:SetScript("OnClick", function() BuyMerchantItem(up.index, 1) b:Hide() end)
         b:Show()
         y = y - 24
