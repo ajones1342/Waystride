@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Completionist mode (settings, the focus menu or `/ws completionist on`; per character, off by default): finish every quest in a zone, grey ones too, uncover its map, then move to the next zone on its own. Quests that are too dangerous at your level wait, and the route comes back for them once they are safer. Elite, dungeon and holiday quests join with their own toggles. Zone order setting: your old zones first (default), every zone under your level from the lowest up (quests for your race and class, plus unexplored map areas for Legacy), or the best one nearby.
+- Quest hubs: accepts and turn-ins close together are walked in the shortest order, also after a turn-in opens new quests, and a quest giver you are next to is no longer left for a later trip.
 - Sell card: when your last bag slot fills, the closest merchant becomes the next step (on by default, "Sell card when bags are full").
 - Fixed: empty quiver and ammo pouch slots counted as free bag space, so hunters got no vendor stop with full bags.
 - Fixed: during a zone cleanup, quests already in the route counted as done until the next plan, so `/ws why` could call them completed.

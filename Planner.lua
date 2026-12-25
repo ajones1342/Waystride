@@ -245,6 +245,182 @@ local function relocate(route, from, level, cap)
     return route
 end
 
+-- Hubs ------------------------------------------------------------------------------
+-- Accepts, turn-ins and errands close together are walked in the shortest order, from
+-- where you come in towards where you go next, and quest givers you are next to anyway
+-- are not left for a later trip. Runs on every plan, also when the order is kept: new
+-- quests from a turn-in would otherwise just be squeezed into the old order.
+P.HUB_YARDS = 250        -- stops this close to each other belong together
+P.HUB_JOIN_YARDS = 120   -- a later stop this close to the hub can join it
+local HUB_GAIN = 10      -- yards a new order must save, so ties do not reshuffle the route
+local HUB_JOIN_SECONDS = 6 -- what taking a later stop along may cost
+local HUB_KINDS = { pickup = true, turnin = true, vendor = true, shop = true, train = true }
+
+local function hubStop(st)
+    if not HUB_KINDS[st.kind] or st.anywhere or not st.point or ns.Services.LeadsRoute(st) then return false end
+    local q = st.quest
+    -- Timed quests keep the place P.GroupTimed gives them.
+    return not (q and q > 0 and (ns.State.timers[q] or ns.State.IsTimed(q)))
+end
+
+-- Must a stay ahead of b?
+local function comesFirst(a, b)
+    if a.quest == b.quest and a.quest and a.quest > 0 then return true end
+    return a.kind == "turnin" and b.after ~= nil and b.after[a.quest] == true
+end
+
+-- Shortest order for the stops, from the entry point to the exit point (either may be
+-- nil), keeping every accept and turn-in that depends on another behind it.
+local function shortestOrder(stops, entry, exit)
+    local n = #stops
+    local function gap(a, b) return a and b and a.c == b.c and Geo.Distance(a, b) or 0 end
+    local dist, into, out, pairsFirst = {}, {}, {}, {}
+    for i = 1, n do
+        dist[i], into[i], out[i] = {}, gap(entry, stops[i].point), gap(stops[i].point, exit)
+        for j = 1, n do
+            dist[i][j] = gap(stops[i].point, stops[j].point)
+            if i < j and comesFirst(stops[i], stops[j]) then pairsFirst[#pairsFirst + 1] = { i, j } end
+        end
+    end
+    local function length(o)
+        local t = into[o[1]] + out[o[n]]
+        for i = 2, n do t = t + dist[o[i - 1]][o[i]] end
+        return t
+    end
+    local at = {}
+    local function legal(o)
+        for i = 1, n do at[o[i]] = i end
+        for _, p in ipairs(pairsFirst) do if at[p[1]] > at[p[2]] then return false end end
+        return true
+    end
+    local function improve(o)
+        local best, guard, better = length(o), 0, true
+        while better and guard < 40 do
+            better, guard = false, guard + 1
+            for i = 1, n do
+                for k = i, n do
+                    -- Turn a stretch around.
+                    if k > i then
+                        local c = {}
+                        for j = 1, n do c[j] = (j >= i and j <= k) and o[i + k - j] or o[j] end
+                        local l = length(c)
+                        if l < best - 0.01 and legal(c) then o, best, better = c, l, true end
+                    end
+                    -- Move a stretch of up to three stops somewhere else.
+                    if k - i < 3 then
+                        for to = 0, n - (k - i + 1) do
+                            local c = {}
+                            for j = 1, n do if j < i or j > k then c[#c + 1] = o[j] end end
+                            for j = i, k do table.insert(c, to + j - i + 1, o[j]) end
+                            local l = length(c)
+                            if l < best - 0.01 and legal(c) then o, best, better = c, l, true end
+                        end
+                    end
+                end
+                U.Yield()
+            end
+        end
+        return o, best
+    end
+    local given = {}
+    for i = 1, n do given[i] = i end
+    local was = length(given)
+    -- A second try from "always the nearest one next".
+    local near, used, cur = {}, {}, nil
+    for _ = 1, n do
+        local pick, pd
+        for i = 1, n do
+            local open = not used[i]
+            for _, p in ipairs(pairsFirst) do if open and p[2] == i and not used[p[1]] then open = false end end
+            local d = open and (cur and dist[cur][i] or into[i])
+            if open and (not pd or d < pd) then pick, pd = i, d end
+        end
+        used[pick], cur = true, pick
+        near[#near + 1] = pick
+    end
+    local a, la = improve(given)
+    local b, lb = improve(near)
+    if lb < la - 0.01 then a, la = b, lb end
+    if la > was - HUB_GAIN then return nil end
+    local ordered = {}
+    for i = 1, n do ordered[i] = stops[a[i]] end
+    return ordered
+end
+
+-- Tidy every hub along the route, in place. Returns whether anything moved.
+function P.TidyHubs(steps, from, level, cap)
+    local changed = false
+    cap = cap or ns.State.logCap or ns.profile.maxQuestLog
+    local i = 1
+    while i <= #steps do
+        local last = i
+        if hubStop(steps[i]) then
+            local function close(st, yards)
+                for k = i, last do if Geo.Distance(steps[k].point, st.point) <= yards then return true end end
+                return false
+            end
+            while steps[last + 1] and hubStop(steps[last + 1]) and close(steps[last + 1], P.HUB_YARDS) do last = last + 1 end
+            -- Later accepts and turn-ins right here that nothing in between holds up.
+            local j = last + 1
+            while j <= #steps do
+                local st = steps[j]
+                if (st.kind == "pickup" or st.kind == "turnin") and hubStop(st) and close(st, P.HUB_JOIN_YARDS) then
+                    local lo, free = i, true
+                    for k = i, j - 1 do
+                        if comesFirst(steps[k], st) then
+                            if k > last then free = false break end
+                            lo = k + 1
+                        end
+                    end
+                    if free then
+                        table.remove(steps, j)
+                        local saved = insertDelta(steps, j, st, from, level)
+                        local pos, cost
+                        for k = lo, last + 1 do
+                            local d = insertDelta(steps, k, st, from, level)
+                            if not cost or d < cost then pos, cost = k, d end
+                        end
+                        table.insert(steps, pos, st)
+                        if cost <= saved + HUB_JOIN_SECONDS and logFits(steps, cap) then
+                            last, changed = last + 1, true
+                        else
+                            table.remove(steps, pos)
+                            table.insert(steps, j, st)
+                        end
+                    end
+                end
+                j = j + 1
+                U.Yield()
+            end
+            if last > i then
+                local stops = {}
+                for k = i, last do stops[#stops + 1] = steps[k] end
+                local ordered = shortestOrder(stops, pointBefore(steps, i, from), pointAt(steps, last + 1))
+                if ordered then
+                    for k = i, last do steps[k] = ordered[k - i + 1] end
+                    if logFits(steps, cap) then
+                        changed = true
+                    else
+                        for k = i, last do steps[k] = stops[k - i + 1] end
+                    end
+                end
+            end
+        end
+        i = last + 1
+    end
+    return changed
+end
+
+-- A failure here never costs the route.
+local function tidy(steps, from, level, cap)
+    local copy = {}
+    for i = 1, #steps do copy[i] = steps[i] end
+    local ok, changed = U.Try(P.TidyHubs, copy, from, level, cap)
+    if not ok then ns.ReportError("hub order", changed) return false end
+    if changed then for i = 1, #copy do steps[i] = copy[i] end end
+    return changed
+end
+
 -- opts.keep: keep the current route's order and only add or drop quests, so the
 -- route does not reshuffle while you play. A full rebuild happens for settings,
 -- skips and /ws replan.
@@ -683,6 +859,10 @@ function P.Build(opts)
     local reordered = P.FocusClass(plan.steps)
     if P.GroupTimed(plan.steps) or reordered then plan.seconds = routeTime(plan.steps, from, level) end
     P.DropOrphans(plan.steps)
+    if tidy(plan.steps, start, level, cap) then
+        plan.seconds = routeTime(plan.steps, from, level)
+        setEtas(plan.steps, from, level)
+    end
     if trainStep then
         plan.trainer = trainer
         P.TrainFirst(plan.steps)
@@ -1084,6 +1264,7 @@ function P.BuildTurnIn()
         U.Yield()
     end
     route = relocate(route, from, level, 999)
+    tidy(route, from, level, 999)
     local quests = {}
     for _, st in ipairs(route) do quests[st.quest] = true end
     return { steps = route, quests = quests, seconds = routeTime(route, from, level), xp = xp, level = level,
@@ -1248,6 +1429,8 @@ function P.BuildCleanup(opts)
                    candidates = #scan.doable + #scan.chained, builtAt = time(), cleanup = scan, deferred = deferred }
     if P.GroupTimed(plan.steps) then plan.seconds = routeTime(plan.steps, from, level) end
     P.DropOrphans(plan.steps)
+    -- Completionist mode tidies up itself, with its extra stops in.
+    if not opts.area and tidy(plan.steps, from, level, cap) then plan.seconds = routeTime(plan.steps, from, level) end
     plan.questSteps = #plan.steps
     return plan
 end
@@ -1328,6 +1511,7 @@ function P.BuildCompletionist(opts)
     end
     P.GroupTimed(plan.steps)
     P.TrainFirst(plan.steps)
+    tidy(plan.steps, from, level)
     plan.seconds = routeTime(plan.steps, from, level)
     setEtas(plan.steps, from, level)
     P.AddPet(plan, start)

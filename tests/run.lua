@@ -478,11 +478,47 @@ for i, st in ipairs(ns.Planner.plan.steps) do before[i] = st.quest .. st.kind ..
 table.remove(ns.Planner.plan.steps, 1)   -- as if the first step was done
 local after = ns.Util.RunSync(function() return ns.Planner.Build({ keep = true }) end)
 local same = true
+-- The dropped quest was never accepted: its giver is taken along in the first pass.
+local others = {}
+for _, st in ipairs(after.steps) do if st.quest ~= 6 then others[#others + 1] = st end end
 for i = 2, math.min(#before, 6) do
-    local st = after.steps[i - 1]
+    local st = others[i - 1]
     if not st or (st.quest .. st.kind .. (st.index or "")) ~= before[i] then same = false end
 end
 check(same, "keeping the route preserves the order of the remaining steps")
+
+-- Hubs: accepts and turn-ins close together, in the shortest order
+do
+    local P = ns.Planner
+    local o = ns.Geo.FromArea(14, 50, 50)
+    local function at(x, y) return { c = o.c, x = o.x + x, y = o.y + y, map = o.map, area = o.area, mx = 50, my = 50 } end
+    local function stop(q, kind, x, y, after) return { quest = q, kind = kind, point = at(x, y), work = 5, after = after } end
+    local function tidied(steps, cap)
+        ns.Util.RunSync(function() P.TidyHubs(steps, at(0, 0), 10, cap or 40) end)
+        local t = {}
+        for i, st in ipairs(steps) do t[i] = (st.kind == "pickup" and "+" or st.kind == "turnin" and "-" or "o") .. st.quest end
+        return table.concat(t, " ")
+    end
+    local realTimed = ns.State.IsTimed
+    ns.State.IsTimed = function(q) return q == 9001 end
+    local r = tidied({ stop(8001, "pickup", 100, 0), stop(8002, "pickup", 20, 0), stop(8003, "pickup", 80, 0), stop(8004, "pickup", 40, 0) })
+    check(r == "+8002 +8004 +8003 +8001", "hubs: no zigzag, got " .. r)
+    r = tidied({ stop(8001, "pickup", -60, 0), stop(8002, "pickup", 100, 0), stop(8001, "objective", -900, 0) })
+    check(r == "+8002 +8001 o8001", "hubs: ends on the side you leave from, got " .. r)
+    r = tidied({ stop(8001, "turnin", 100, 0), stop(8002, "pickup", 20, 0, { [8001] = true }), stop(8003, "pickup", 60, 0) })
+    check(r:find("%-8001.*%+8002"), "hubs: a follow-up waits for its turn-in, got " .. r)
+    r = tidied({ stop(8001, "pickup", 20, 0), stop(8001, "objective", 900, 0), stop(8001, "turnin", 20, 0), stop(8002, "pickup", 40, 0) })
+    check(r == "+8001 +8002 o8001 -8001", "hubs: takes the quest giver next door along, got " .. r)
+    r = tidied({ stop(8001, "pickup", 20, 0), stop(8001, "objective", 900, 0), stop(8001, "turnin", 20, 0), stop(8002, "pickup", 40, 0, { [8001] = true }) })
+    check(r == "+8001 o8001 -8001 +8002", "hubs: not one that is still locked, got " .. r)
+    r = tidied({ stop(8001, "pickup", 20, 0), stop(8001, "objective", 900, 0), stop(8001, "turnin", 20, 0), stop(8002, "pickup", 40, 0) }, ns.State.activeCount + 1)
+    check(r == "+8001 o8001 -8001 +8002", "hubs: not with a full quest log, got " .. r)
+    r = tidied({ stop(8001, "pickup", 100, 0), stop(9001, "pickup", 20, 0), stop(9001, "turnin", 100, 0), stop(8002, "pickup", 40, 0) })
+    check(r:find("%+9001 %-9001"), "hubs: a timed quest stays together, got " .. r)
+    r = tidied({ stop(8001, "pickup", 24, 0), stop(8002, "pickup", 20, 0) })
+    check(r == "+8001 +8002", "hubs: a few yards do not reshuffle the route, got " .. r)
+    ns.State.IsTimed = realTimed
+end
 ns.profile.classChainFocus = true
 -- With focus on, the class quest leads the route
 do
