@@ -2050,6 +2050,12 @@ do
         check(#h == 2 and h[1].area == 215 and h[2].area == 14, "history: zones come from completed quests, lowest first")
         Co.HISTORY_QUESTS = 3
         check(#Co.History(11, 14) == 0, "history: a single errand does not count")
+        Co.HISTORY_QUESTS = 1
+        ns.Filter.raceLockedAreas[215] = { [95] = true }
+        h = Co.History(11, 14)
+        check(#h == 1 and h[1].area == 14, "history: another race's starting zone is left out")
+        ns.Filter.raceLockedAreas[215] = nil
+        Co.HISTORY_QUESTS = 3
 
         at(11, { 1 })
         Co.History = function() return { { area = 215 }, { area = 14 } } end

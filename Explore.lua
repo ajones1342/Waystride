@@ -25,7 +25,10 @@ function Ex.Name(map)
 end
 
 -- Level range of a zone from the travel data: min, max (nil when unknown).
+-- Zones the travel data has no levels for, from the levels of their quests.
+local LEVELS = { [2548] = { 36, 47 } } -- The Riverglades
 function Ex.Levels(map)
+    if LEVELS[map] then return LEVELS[map][1], LEVELS[map][2] end
     local z = ns.TravelData.zones and ns.TravelData.zones[map]
     if z then return z[5], z[6] end
 end

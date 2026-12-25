@@ -175,6 +175,13 @@ function Co.EnemyHome(area)
     return map ~= nil and HOME[side][map] == true
 end
 
+-- Zones this character has no business in: the other side's home zones, and another
+-- race's starting zone.
+function Co.OffLimits(area)
+    local races = ns.Filter.raceLockedAreas[area]
+    return Co.EnemyHome(area) or (races ~= nil and not races[ns.State.raceId or 0])
+end
+
 -- Map areas of a zone to uncover now: list, map, total, left. A zone above your level
 -- waits: the list is empty and the fourth value still says how many are left. The
 -- other side's home zones are never explored.
@@ -374,7 +381,9 @@ function Co.History(level, here)
         if idx then
             local ok, rec = U.Try(ns.Data.Get, id)
             local area = ok and rec and rec.start and rec.start.area or (idx.zone and idx.zone > 0 and idx.zone) or nil
-            if area then
+            -- Quests given in many places (Camping 101) are listed under one of them only,
+            -- which can be a zone you have never been able to enter.
+            if area and not Co.OffLimits(area) then
                 local z = seen[area] or { area = area, done = 0, sum = 0, n = 0 }
                 seen[area] = z
                 z.done = z.done + 1
@@ -489,7 +498,7 @@ function Co.ComeBack()
     for _, area in ipairs(Co.Queue()) do queued[area] = true end
     for area in pairs(store().visited) do
         local z = Co.last and Co.last.zones[area]
-        if area ~= current and not queued[area] and z and (z.now > 0 or z.areas > 0 or z.opens) then
+        if area ~= current and not queued[area] and not Co.OffLimits(area) and z and (z.now > 0 or z.areas > 0 or z.opens) then
             out[#out + 1] = { area = area, name = ns.Cleanup.Name(area), now = z.now, areas = z.areas,
                               waiting = z.waiting, opens = z.opens }
         end
