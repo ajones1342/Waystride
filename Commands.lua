@@ -18,7 +18,7 @@ local HELP = {
     "/ws report  the current step, why it was picked, your quest log and the diagnosis, ready to copy",
     "/ws defer [level]  wait on the current step's quest until a safer level; /ws undefer [all] brings it back",
     "/ws cleanup [here|zone name|off|elite on/off|dungeon on/off]  route every quest left in a zone",
-    "/ws completionist [on|off]  finish every quest zone by zone, coming back for dangerous ones; alone it shows progress",
+    "/ws completionist [on|off|level|history|near]  finish every quest zone by zone, coming back for dangerous ones; alone it shows progress",
     "/ws explore [here|zone name|list|off]  uncover every map area of a zone, for Legacy",
     "/ws addons [warn on|off|ignore <name> [off]]  recommended addons and the login note",
     "/ws profile [list|use <name>|copy <name>|new <name>|reset|delete <name>]  settings profiles (per character)",
@@ -418,6 +418,9 @@ function ns.HandleCommand(msg)
         end
     elseif cmd == "completionist" or cmd == "comp" then
         if arg == "on" or arg == "off" then ns.Completionist.SetOn(arg == "on")
+        elseif ns.Completionist.ORDER_NAMES[arg] then
+            ns.Completionist.SetOrder(arg)
+            ns.Completionist.SetOn(true)
         else ns.Print(ns.Completionist.Status()) end
     elseif cmd == "explore" then
         local Ex = ns.Explore

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Completionist mode (settings, the focus menu or `/ws completionist on`; per character, off by default): finish every quest in a zone, grey ones too, uncover its map, then move to the next zone on its own. Quests that are too dangerous at your level wait, and the route comes back for them once they are safer. Elite, dungeon and holiday quests join with their own toggles.
+- Completionist mode (settings, the focus menu or `/ws completionist on`; per character, off by default): finish every quest in a zone, grey ones too, uncover its map, then move to the next zone on its own. Quests that are too dangerous at your level wait, and the route comes back for them once they are safer. Elite, dungeon and holiday quests join with their own toggles. Zone order setting: your old zones first (default), every zone under your level from the lowest up (quests for your race and class, plus unexplored map areas for Legacy), or the best one nearby.
 - Fixed: during a zone cleanup, quests already in the route counted as done until the next plan, so `/ws why` could call them completed.
 - New setting, Class training first (Extra stops, off by default): when class training is due, the trainer is the first stop on the route, at any distance on your continent, and the rest of the route is planned from there. Training missed at an even level still counts at the odd level after it.
 

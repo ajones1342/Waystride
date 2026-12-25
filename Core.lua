@@ -130,6 +130,7 @@ ns.defaults = {
         cleanupElite = false,     -- zone cleanup includes elite quests
         cleanupDungeon = false,   -- zone cleanup includes dungeon and raid quests
         completionistExplore = true, -- completionist mode also uncovers each zone's map
+        completionistOrder = "history", -- completionist zone order: history, level or near (Completionist.lua)
         completionistDanger = 45,    -- completionist mode comes back later for quests at or above this danger
         onTheWayYards = 60,       -- show ground pickups for other quests this close to your path (0: off)
         killsPanel = true,        -- kills-to-level panel for you and your pet

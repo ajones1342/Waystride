@@ -222,6 +222,11 @@ checkbox("Completionist mode (this character)", function() return ns.Completioni
 checkbox("Completionist: explore each zone", function() return P().completionistExplore end,
     function(v) P().completionistExplore = v; changed() end,
     "Also uncover every map area of a zone before moving on. A zone above your level is explored when you come back to it.")
+cycler("Completionist: zone order", ns.Completionist.ORDERS,
+    { ns.Completionist.ORDER_NAMES.history, ns.Completionist.ORDER_NAMES.level, ns.Completionist.ORDER_NAMES.near },
+    function() return ns.Completionist.Order() end,
+    function(v) ns.Completionist.SetOrder(v); changed(false) end,
+    "My old zones first: the zones you have already quested in, lowest level first, then new ones. All, lowest level first: every zone under your level with quests for your race and class or map areas left. Best nearby: the zone you stand in, then the most to do for the trip.")
 stepper("Completionist: come back at danger", "completionistDanger", 20, 100, 5,
     "Quests at or above this danger (0-100) wait until it drops as you level, or until you out-level them. 45 is where danger turns High.")
 cycler("Navigation", { "auto", "spf", "tomtom", "blizzard", "own", "off" },

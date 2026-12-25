@@ -1263,20 +1263,24 @@ function P.BuildCompletionist(opts)
         return #plan.steps > 0 and plan or nil, plan
     end
 
-    local overview = Co.last
-    if not overview or overview.level ~= level or not keep then overview = Co.Overview(level) end
+    -- Zones you have already quested in come first, lowest level first.
+    if Co.StartCatchUp(level, from and from.area) then keep = false end
+    local overview, current = Co.last, false
+    if not overview or overview.level ~= level or not keep then overview, current = Co.Overview(level), true end
     local area, back = Co.Area(), false
     local tried = {}
     -- The first zone is the one you stand in, when it has anything to do.
-    if not area and from and from.area then
+    if not area and from and from.area and #Co.First(overview, start, level) == 0 then
         local z = overview.zones[from.area]
         if z and (z.now > 0 or z.areas > 0) then area = from.area end
     end
     local plan, empty = build(area)
     if not plan then
         if area then tried[area] = true end
-        overview = Co.Overview(level)
-        for _, z in ipairs(Co.Rank(overview, start, level)) do
+        if not current then overview = Co.Overview(level) end
+        local list = Co.First(overview, start, level)
+        for _, z in ipairs(Co.Rank(overview, start, level)) do list[#list + 1] = z end
+        for _, z in ipairs(list) do
             if not tried[z.area] then
                 tried[z.area] = true
                 plan = build(z.area)

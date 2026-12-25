@@ -41,7 +41,7 @@ function Co.SetOn(on)
     on = on and true or false
     if on == Co.On() then return end
     local c = store()
-    c.on, c.area = on, nil
+    c.on, c.area, c.catchup = on, nil, nil
     Co.last = nil
     if on then
         -- The mode starts now, so it replaces whatever was picked by hand before.
@@ -52,6 +52,30 @@ function Co.SetOn(on)
     end
     ns.Planner.fresh = true
     ns.Planner.Replan(false, false)
+end
+
+-- Which zone comes next:
+--   history  zones you have quested in, lowest level first, then as "near"
+--   level    every zone under your level with something to do, lowest level first
+--   near     the most to do for the trip
+Co.ORDERS = { "history", "level", "near" }
+Co.ORDER_NAMES = { history = "My old zones first", level = "All, lowest level first", near = "Best nearby" }
+function Co.Order()
+    local o = ns.profile.completionistOrder
+    return Co.ORDER_NAMES[o] and o or "history"
+end
+
+function Co.SetOrder(order)
+    if not Co.ORDER_NAMES[order] then return end
+    ns.profile.completionistOrder = order
+    local c = ns.char.completionist
+    if c then c.catchup, c.area = nil, nil end
+    Co.last = nil
+    ns.Print("Completionist zone order: " .. Co.ORDER_NAMES[order] .. ".")
+    if Co.On() then
+        ns.Planner.fresh = true
+        ns.Planner.Replan(false, false)
+    end
 end
 
 -- Danger ---------------------------------------------------------------------------
@@ -232,9 +256,17 @@ function Co.Overview(level)
     -- Exploration counts in zones with quests to do now, or that you were sent to.
     local visited = store().visited
     for area in pairs(visited) do zone(area) end
+    -- By level: every zone's map counts, quests there or not. Zones above you wait.
+    local all = Co.Order() == "level"
+    if all and ns.profile.completionistExplore then
+        for map in pairs(ns.ExploreData and ns.ExploreData.zones or {}) do
+            local area = ns.Geo.AreaForUiMap(map)
+            if area and not Co.EnemyHome(area) then zone(area) end
+        end
+    end
     for area, z in pairs(out.zones) do
         local list, map, _, left = {}, nil, 0, 0
-        if z.now > 0 or visited[area] then list, map, _, left = Co.MapAreas(area, level) end
+        if all or z.now > 0 or visited[area] then list, map, _, left = Co.MapAreas(area, level) end
         z.areas = #list
         if map and #list > 0 and not z.point then z.point = ns.Geo.FromUiMap(map, list[1].x * 100, list[1].y * 100) end
         if map and left > 0 and #list == 0 then opens(z, math.max(level + 1, exploreOpens(map) or level + 1)) end
@@ -293,13 +325,171 @@ function Co.Rank(overview, from, level)
     return list
 end
 
+-- Catching up ------------------------------------------------------------------------
+-- When the mode starts, the zones you have already quested in come first, from the
+-- lowest level to the highest, ending with new zones as usual. Your completed quests
+-- say where you have been: a zone counts from a few quests started there, so a single
+-- errand does not.
+Co.HISTORY_QUESTS = 3
+
+-- Level range of a zone. Cities have none that means anything (and new zones may have
+-- none at all): go by the average level of the quests given there.
+local function zoneLevels(area, avg)
+    local map = ns.Geo.UiMapForArea(area)
+    local lo, hi
+    if map then lo, hi = ns.Explore.Levels(map) end
+    if not lo or not hi or hi - lo >= 30 then lo, hi = avg, avg end
+    return lo, hi
+end
+
+local function lowestFirst(a, b)
+    if a.lo ~= b.lo then return a.lo < b.lo end
+    if a.hi ~= b.hi then return a.hi < b.hi end
+    return a.area < b.area
+end
+
+-- Hardcore: zones past the zone limit go after the near ones, in the same order.
+local function nearFirst(list, overview, from, level)
+    local limit = ns.profile.hardcoreMaxZones or 0
+    if ns.GetMode() ~= "hardcore" or limit <= 0 or not from then return list end
+    local near, far = {}, {}
+    for _, e in ipairs(list) do
+        local point = overview.zones[e.area].point
+        local hops = point and (ns.Planner.ZonesAway(from, point, level) or 99) or 0
+        local to = hops > limit and far or near
+        to[#to + 1] = e
+    end
+    for _, e in ipairs(far) do near[#near + 1] = e end
+    return near
+end
+
+-- Zones you have quested in, plus the one you stand in: { area, lo, hi, done }, lowest
+-- first. Runs inside the planner coroutine.
+function Co.History(level, here)
+    local seen = {}
+    local ids = {}
+    for id in pairs(ns.State.completed) do ids[#ids + 1] = id end
+    for _, id in ipairs(ids) do
+        local idx = ns.Data.index[id]
+        if idx then
+            local ok, rec = U.Try(ns.Data.Get, id)
+            local area = ok and rec and rec.start and rec.start.area or (idx.zone and idx.zone > 0 and idx.zone) or nil
+            if area then
+                local z = seen[area] or { area = area, done = 0, sum = 0, n = 0 }
+                seen[area] = z
+                z.done = z.done + 1
+                local ql = ok and rec and rec.level
+                if ql and ql > 0 then z.sum, z.n = z.sum + ql, z.n + 1 end
+            end
+        end
+        U.Yield()
+    end
+    local out = {}
+    for area, z in pairs(seen) do if z.done >= Co.HISTORY_QUESTS then out[#out + 1] = z end end
+    if #out == 0 then return out end
+    if here and not (seen[here] and seen[here].done >= Co.HISTORY_QUESTS) then
+        out[#out + 1] = seen[here] or { area = here, done = 0, sum = 0, n = 0 }
+    end
+    for _, z in ipairs(out) do
+        z.lo, z.hi = zoneLevels(z.area, z.n > 0 and math.floor(z.sum / z.n + 0.5) or level)
+    end
+    table.sort(out, lowestFirst)
+    return out
+end
+
+local function catching()
+    return Co.On() and Co.Order() == "history" and ns.char.completionist.catchup or nil
+end
+
+-- Fill the list once per start of the mode. True when it changed where the route goes.
+function Co.StartCatchUp(level, here)
+    local c = store()
+    if c.catchup or Co.Order() ~= "history" then return false end
+    -- Nothing completed: a new character, or the game has not sent the list yet.
+    if next(ns.State.completed) == nil then return false end
+    local history = Co.History(level, here)
+    c.catchup = { queue = {} }
+    -- Only the zone you are in anyway: nothing to catch up on.
+    if #history == 0 or (#history == 1 and history[1].area == (c.area or here)) then return false end
+    local names = {}
+    for i, z in ipairs(history) do
+        c.catchup.queue[i] = z.area
+        -- Been there, so its map counts, and it is a zone to come back to.
+        c.visited[z.area] = true
+        names[i] = ns.Cleanup.Name(z.area)
+    end
+    c.area = nil
+    ns.Print("Catching up on the zones you have quested in, lowest level first: " .. table.concat(names, ", ") .. ".")
+    return true
+end
+
+-- Zones still to catch up on, in order. With an overview, those with nothing to do now
+-- drop out for good; what waits there is picked up by the normal returns.
+function Co.CatchUp(overview, from, level)
+    local cu = catching()
+    if not cu then return {} end
+    if not overview then return cu.queue end
+    local keep, list = {}, {}
+    for _, area in ipairs(cu.queue) do
+        local z = overview.zones[area]
+        local safe = level >= (ns.State.maxLevel or 60) or not Co.EnemyHome(area)
+        if safe and z and (z.now > 0 or z.areas > 0) then
+            keep[#keep + 1] = area
+            list[#list + 1] = { area = area, back = true }
+        end
+    end
+    cu.queue = keep
+    return nearFirst(list, overview, from, level)
+end
+
+-- By level: every zone under your level with something to do now, lowest first. A zone
+-- you have finished once waits until going back is worth the trip.
+function Co.ByLevel(overview, from, level)
+    if Co.Order() ~= "level" or not overview then return {} end
+    local visited, list = store().visited, {}
+    for area, z in pairs(overview.zones) do
+        local safe = level >= (ns.State.maxLevel or 60) or not Co.EnemyHome(area)
+        local due = z.areas > 0 or z.now > 0 and (not visited[area] or Co.WorthReturn(z, level))
+        if safe and due then
+            local sum, n = 0, 0
+            for _, id in ipairs(z.quests) do
+                local rec = ns.Data.Get(id)
+                if rec and rec.level and rec.level > 0 then sum, n = sum + rec.level, n + 1 end
+            end
+            local lo, hi = zoneLevels(area, n > 0 and math.floor(sum / n + 0.5) or level)
+            if lo <= level then list[#list + 1] = { area = area, lo = lo, hi = hi, back = visited[area] and true or false } end
+        end
+    end
+    table.sort(list, lowestFirst)
+    return nearFirst(list, overview, from, level)
+end
+
+-- Zones the chosen order puts first, before Co.Rank decides.
+function Co.First(overview, from, level)
+    if Co.Order() == "level" then return Co.ByLevel(overview, from, level) end
+    return Co.CatchUp(overview, from, level)
+end
+
+-- The same as areas, for display: what comes after the current zone.
+function Co.Queue()
+    if not Co.On() then return {} end
+    if Co.Order() ~= "level" then return Co.CatchUp() end
+    local out = {}
+    for _, z in ipairs(Co.ByLevel(Co.last, ns.Geo.PlayerPoint(), ns.State.level)) do
+        if z.area ~= Co.Area() then out[#out + 1] = z.area end
+    end
+    return out
+end
+
 -- Zones left with something waiting: { area, name, now, waiting, opens }, soonest first.
 function Co.ComeBack()
     local out = {}
     local current = Co.Area()
+    local queued = {}
+    for _, area in ipairs(Co.Queue()) do queued[area] = true end
     for area in pairs(store().visited) do
         local z = Co.last and Co.last.zones[area]
-        if area ~= current and z and (z.now > 0 or z.areas > 0 or z.opens) then
+        if area ~= current and not queued[area] and z and (z.now > 0 or z.areas > 0 or z.opens) then
             out[#out + 1] = { area = area, name = ns.Cleanup.Name(area), now = z.now, areas = z.areas,
                               waiting = z.waiting, opens = z.opens }
         end
@@ -325,6 +515,9 @@ function Co.Enter(area, back)
     end
     if area then
         c.visited[area] = true
+        for i, a in ipairs(c.catchup and c.catchup.queue or {}) do
+            if a == area then table.remove(c.catchup.queue, i) break end
+        end
         ns.Print((back and "Back to " or "Now finishing ") .. ns.Cleanup.Name(area) .. ".")
     end
 end
@@ -336,6 +529,12 @@ function Co.Status()
     local c = plan and plan.completionist and plan.cleanup
     local text = "Completionist mode: " .. (area and ns.Cleanup.Name(area) or "between zones")
     if c and area then text = text .. string.format(", %d of %d quests done", c.done, c.total) end
+    local queue = Co.Queue()
+    if #queue > 0 then
+        local names = {}
+        for i = 1, math.min(#queue, 5) do names[i] = ns.Cleanup.Name(queue[i]) end
+        text = text .. ". Next: " .. table.concat(names, ", ") .. (#queue > 5 and ", ..." or "")
+    end
     local back = Co.ComeBack()
     if #back > 0 then
         local names = {}

@@ -118,6 +118,13 @@ function Fo.OpenMenu(owner)
         if Ex.Zone() then root:CreateButton("Stop exploring (" .. Ex.Name() .. ")", function() Ex.Stop() end) end
         root:CreateButton(ns.Completionist.On() and "Turn off completionist mode" or "Completionist mode (every zone, one by one)",
             function() ns.Completionist.SetOn(not ns.Completionist.On()) end)
+        if ns.Completionist.On() then
+            for _, o in ipairs(ns.Completionist.ORDERS) do
+                if o ~= ns.Completionist.Order() then
+                    root:CreateButton("  Zone order: " .. ns.Completionist.ORDER_NAMES[o], function() ns.Completionist.SetOrder(o) end)
+                end
+            end
+        end
         local here = (ns.Geo.PlayerPoint() or {}).area
         if here then
             root:CreateButton("This zone (" .. tostring(ns.Geo.AreaName(here)) .. ")", function() Fo.SetZone(here) end)

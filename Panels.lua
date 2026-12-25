@@ -416,6 +416,7 @@ local function renderCleanup()
         if #list > 25 then lines[#lines + 1] = string.format("|cffaaaaaa...and %d more|r", #list - 25) end
     end
     if comp then
+        section(Co.Order() == "level" and "Next zones, lowest level first" or "Zones to catch up on, in this order", Co.Queue(), function(a) return ns.Cleanup.Name(a) end)
         section("Zones to come back to", Co.ComeBack(), function(z)
             return z.name .. ((z.now + z.areas > 0) and "  |cff4dff66ready|r" or string.format("  |cffaaaaaaat level %d|r", z.opens)) end)
     end

@@ -2035,6 +2035,64 @@ do
         check(not Co.EnemyHome(14), "completionist: your own home zone is fine")
     end
 
+    -- Zone orders. Durotar counts as level 10-20 here and Mulgore as 1-10.
+    do
+        local saved, realCount, realHistory, realLv = ns.char.completionist, Co.HISTORY_QUESTS, Co.History, ns.Explore.Levels
+        ns.Explore.Levels = function(m) if m == 1411 then return 10, 20 end return 1, 10 end
+        local function fresh(order)
+            ns.profile.completionistOrder = order
+            ns.char.completionist = { on = true, visited = {} }
+            Co.last, said = nil, {}
+        end
+        at(11, { 1, 11 })
+        Co.HISTORY_QUESTS = 1
+        local h = Co.History(11, 14)
+        check(#h == 2 and h[1].area == 215 and h[2].area == 14, "history: zones come from completed quests, lowest first")
+        Co.HISTORY_QUESTS = 3
+        check(#Co.History(11, 14) == 0, "history: a single errand does not count")
+
+        at(11, { 1 })
+        Co.History = function() return { { area = 215 }, { area = 14 } } end
+        fresh("history")
+        p = build()
+        check(p.completionist.area == 215, "history: the lowest zone comes first, not the one you stand in, got " .. tostring(p.completionist.area))
+        check(table.concat(said, "|"):find("Catching up"), "history: says so")
+        check(#Co.Queue() == 1 and Co.Queue()[1] == 14, "history: the higher zone is next")
+        check(pcall(ns.Panels.render.cleanup) and Co.Status():find("Next: "), "history: shown in the tab and the summary")
+        build(true)
+        check(Co.Area() == 215 and #Co.Queue() == 1, "history: an update keeps the zone and the list")
+        at(11, { 1, 11 })
+        check(build(true).completionist.area == 14 and #Co.Queue() == 0, "history: then the next one up")
+        Co.History = realHistory
+
+        at(11, {})
+        fresh("near")
+        check(build().completionist.area == 14, "near: starts where you stand")
+        fresh("level")
+        p = build()
+        check(p.completionist.area == 215 and Co.Queue()[1] == 14, "level: the lowest zone first, visited or not")
+        check(pcall(ns.Panels.render.cleanup) and Co.Status():find("Next: "), "level: shown in the tab and the summary")
+        ns.Explore.Levels = function(m) if m == 1411 then return 12, 20 end return 1, 10 end
+        check(#Co.Queue() == 0, "level: a zone above your level is not on the list")
+        -- A zone without quests still counts for its map.
+        ns.Explore.Levels = function() return 1, 10 end
+        at(11, { 11 })
+        ns.ExploreData = { zones = { [1412] = { { "1:1:256:256", 0.40, 0.40, 728, "Mesa" } } } }
+        fresh("level")
+        local ov = ns.Util.RunSync(function() return Co.Overview(11) end)
+        check(ov.zones[215] and ov.zones[215].now == 0 and ov.zones[215].areas == 1, "level: an unexplored zone counts without quests")
+        fresh("near")
+        ov = ns.Util.RunSync(function() return Co.Overview(11) end)
+        check(not ov.zones[215] or ov.zones[215].areas == 0, "near: it does not")
+        ns.ExploreData = { zones = {} }
+        ns.HandleCommand("completionist level")
+        check(Co.Order() == "level" and Co.On(), "level: /ws completionist level")
+        ns.profile.completionistOrder = "bogus"
+        check(Co.Order() == "history", "order: an unknown value falls back")
+        ns.profile.completionistOrder = "history"
+        ns.char.completionist, Co.HISTORY_QUESTS, ns.Explore.Levels, Co.last = saved, realCount, realLv, nil
+    end
+
     -- Everything safe is done: grind to the level where the dangerous quest opens.
     at(10, durotar)
     p = build(true)

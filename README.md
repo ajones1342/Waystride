@@ -157,7 +157,15 @@ The Cleanup tab shows the zone's progress (for example "Westfall: 12 of 55 quest
 
 ## Completionist mode
 
-Off by default, per character. Turn it on with "Completionist mode" in settings, in the focus menu, or with `/ws completionist on`. Waystride then finishes one zone at a time: every quest there this character can do, grey ones included, and every area of its map, in one route. When nothing is left there for now it picks the next zone by itself. It is slower than normal leveling, and leaves nothing behind. It starts in the zone you are standing in.
+Off by default, per character. Turn it on with "Completionist mode" in settings, in the focus menu, or with `/ws completionist on`. Waystride then finishes one zone at a time: every quest there this character can do, grey ones included, and every area of its map, in one route. When nothing is left there for now it picks the next zone by itself. It is slower than normal leveling, and leaves nothing behind. It starts in the zone you are standing in, unless there are older zones to catch up on.
+
+**Zone order.** Pick it with "Completionist: zone order" in settings, in the focus menu while the mode is on, or with `/ws completionist history`, `level` or `near` (these also turn the mode on).
+
+- **My old zones first** (default): the zones you have already quested in, lowest level first, then new ones.
+- **All, lowest level first**: every zone under your level that has quests your race and class can do, or map areas you have not uncovered (for the Legacy exploration completions), whether you have been there or not. Cities count by the level of their quests. A zone you finished comes up again once going back is worth the trip.
+- **Best nearby**: the zone you stand in, then whichever has the most to do for the trip.
+
+**How it knows your old zones.** The game knows every quest you have completed, so Waystride can tell where you have quested: any zone where you finished three or more quests that start there. When the mode starts, those zones come first, from the lowest level to the highest, together with the zone you are standing in. Zones with nothing left are passed over. After that it goes on to new zones. Turning the mode off and on again rebuilds the list. In hardcore, zones past the zone limit come after the nearer ones, in every order.
 
 **Dangerous quests wait.** A quest whose danger is High or worse at your level (45 or more; the "Completionist: come back at danger" setting) is left for later, even one already in your log, and the route comes back for it once its danger drops, once you out-level it, or at the level cap. Quests above your level wait the same way. A finished quest is always handed in, and "Do it now" on the danger prompt overrides the wait.
 
@@ -317,7 +325,7 @@ Recorded data overrides QuestieDB for the same quest. Forever quests missing fro
 | `/ws cleanup off` | Back to leveling |
 | `/ws cleanup elite on` or `off` | Include elite quests in the cleanup |
 | `/ws cleanup dungeon on` or `off` | Include dungeon and raid quests in the cleanup (`group` sets both) |
-| `/ws completionist on` or `off` | Finish every quest zone by zone, coming back for dangerous ones; `/ws completionist` shows progress |
+| `/ws completionist on`, `off`, `level`, `history` or `near` | Finish every quest zone by zone, coming back for dangerous ones; `/ws completionist` shows progress |
 | `/ws explore here` or `/ws explore <zone>` | Uncover every map area of a zone, for Legacy |
 | `/ws explore list` | Zones with areas left to explore |
 | `/ws explore off` | Back to leveling |
