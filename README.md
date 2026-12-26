@@ -321,9 +321,10 @@ The search runs in the background after login, level-ups and turn-ins, and lets 
 
 ## Farming routes
 
-"Farm herbs, ore, cloth or items" in the mode button's menu, "Farming" in the step list's menu, or `/ws farm`. Pick herbs, ore, both, chests or a cloth, or type a name: a herb or ore ("tin"), or the full name of an item that mobs drop. The window lists the best zones for your level, with the spots, the length of a lap and how far away it is. Go turns the loop into your route; it starts at the nearest stop and goes round until you stop farming.
+"Farm herbs, ore, skins, cloth or items" in the mode button's menu, "Farming" in the step list's menu, or `/ws farm`. Pick herbs, ore, both, chests, skins, a cloth or a leather, or type a name: a herb or ore ("tin"), or the full name of an item that mobs drop. The window lists the best zones for your level, with the spots, the length of a lap and how far away it is. Go turns the loop into your route; it starts at the nearest stop and goes round until you stop farming.
 
 - Herbs and ore need the profession, and only nodes your skill can gather count. Nodes near your skill rank higher. No recipes or skill-up plans: other addons do that well.
+- Skins need Skinning, and only beasts your skill can skin count; those near your skill rank higher. Pick a leather to go by the level of the beast: light to about 16, medium to 27, heavy to 38, thick to 49, then rugged. Neutral animals such as boars and kodos are included. Animals that may not be skinnable, such as plainstriders and bats, are left out.
 - Cloth comes from humanoids of the right level: linen to about 16, wool to 27, silk to 40, mageweave to 50, then runecloth. Timbermaw are left out, since killing them costs reputation. Loops keep to mobs you can take on, a level below you or lower in hardcore. Elites are left out.
 - Herb and ore stops are done once you get there; mob stops after a while, longer where there are more of them. The skip button goes to the next stop.
 - A number after the name is how many you want ("wool 40"): farming ends when you have them. Otherwise "Stop farming" brings your normal route back.

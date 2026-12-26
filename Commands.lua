@@ -40,7 +40,7 @@ local HELP = {
     "/ws auto on|off  accept and turn in quests automatically (hold Shift to skip once)",
     "/ws reward upgrade|value|ask  how to pick among quest rewards (upgrade: best for your spec)",
     "/ws gear [list|auto|<spec>|equip off/quest/all|reset]  open the gear window; the rest changes it from chat",
-    "/ws farm [herbs|ore|both|chests|cloth|<name> [amount]|stop]  loops to farm herbs, ore, chests, cloth or an item mobs drop",
+    "/ws farm [herbs|ore|both|chests|skins|cloth|<name> [amount]|stop]  loops to farm herbs, ore, chests, skins, cloth or an item mobs drop",
     "/ws gear find [stop]  upgrades you could go and get now; stop drops the one you are going for",
     "/ws party [lead|follow|stop]  lead your party's route or follow someone else's; alone it shows everyone's progress",
     "/ws pace [reset]  XP per hour, time per level, time to the level cap and how the modes compare; reset starts over",

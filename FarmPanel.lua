@@ -59,32 +59,35 @@ function Fp.Search(text)
 end
 
 local x = 18
-for _, b in ipairs({ { "Herbs", 74 }, { "Ore", 60 }, { "Both", 60 }, { "Chests", 74 } }) do
+for _, b in ipairs({ { "Herbs", 74 }, { "Ore", 60 }, { "Both", 60 }, { "Chests", 74 }, { "Skins", 64 } }) do
     local word = b[1]
     button(w, b[2], word, function() Fp.Search(word) end):SetPoint("TOPLEFT", x, -38)
     x = x + b[2] + 4
 end
-for _, c in ipairs(Fa.CLOTH) do
-    local short = c.name:match("^(%a+)")
-    local b = CreateFrame("Button", nil, w)
-    b:SetSize(24, 24)
-    b:SetPoint("TOPLEFT", x + 8, -37)
-    b.tex = b:CreateTexture(nil, "ARTWORK")
-    b.tex:SetAllPoints()
-    b.tex:SetTexture("Interface\\Icons\\INV_Fabric_" .. ({ Linen = "Linen_01", Wool = "Wool_01", Silk = "Silk_01", Mageweave = "Mageweave_01", Runecloth = "PurpleFire_01" })[short])
-    b:SetScript("OnClick", function() Fp.Search(c.name) end)
-    b:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:AddLine(c.name)
-        GameTooltip:AddLine(string.format("Humanoids of about level %d-%d.", c.lo, c.hi), 1, 1, 1)
-        GameTooltip:Show()
-    end)
-    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    x = x + 28
+-- A row of icons, one for each cloth or leather.
+local function icons(list, left, top, art, what)
+    for i, c in ipairs(list) do
+        local b = CreateFrame("Button", nil, w)
+        b:SetSize(24, 24)
+        b:SetPoint("TOPLEFT", left + (i - 1) * 28, top)
+        b.tex = b:CreateTexture(nil, "ARTWORK")
+        b.tex:SetAllPoints()
+        b.tex:SetTexture("Interface\\Icons\\" .. art[i])
+        b:SetScript("OnClick", function() Fp.Search(c.name) end)
+        b:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:AddLine(c.name)
+            GameTooltip:AddLine(string.format("%s of about level %d-%d.", what, c.lo, c.hi), 1, 1, 1)
+            GameTooltip:Show()
+        end)
+        b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    end
 end
+icons(Fa.CLOTH, 392, -37, { "INV_Fabric_Linen_01", "INV_Fabric_Wool_01", "INV_Fabric_Silk_01", "INV_Fabric_Mageweave_01", "INV_Fabric_PurpleFire_01" }, "Humanoids")
+icons(Fa.LEATHER, 392, -67, { "INV_Misc_LeatherScrap_03", "INV_Misc_LeatherScrap_05", "INV_Misc_LeatherScrap_07", "INV_Misc_LeatherScrap_08", "INV_Misc_LeatherScrap_02" }, "Beasts to skin")
 
 local box = CreateFrame("EditBox", "WaystrideFarmBox", w, "InputBoxTemplate")
-box:SetSize(300, 20)
+box:SetSize(260, 20)
 box:SetPoint("TOPLEFT", 26, -70)
 box:SetAutoFocus(false)
 box:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
@@ -92,11 +95,11 @@ box:SetScript("OnEnterPressed", function(self) self:ClearFocus(); Fp.Search(self
 box:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:AddLine("What to farm")
-    GameTooltip:AddLine("A herb or ore (\"mageroyal\", \"tin\"), a cloth, or the full name of an item that mobs drop. Add a number to stop once you have that many: \"wool 40\".", 1, 1, 1, true)
+    GameTooltip:AddLine("A herb or ore (\"mageroyal\", \"tin\"), a cloth or leather, or the full name of an item that mobs drop. Add a number to stop once you have that many: \"wool 40\".", 1, 1, 1, true)
     GameTooltip:Show()
 end)
 box:SetScript("OnLeave", function() GameTooltip:Hide() end)
-button(w, 80, "Search", function() box:ClearFocus(); Fp.Search(box:GetText()) end):SetPoint("TOPLEFT", 336, -69)
+button(w, 80, "Search", function() box:ClearFocus(); Fp.Search(box:GetText()) end):SetPoint("TOPLEFT", 296, -69)
 
 local function mins(s) return math.max(1, math.floor(s / 60 + 0.5)) end
 

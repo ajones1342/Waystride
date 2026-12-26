@@ -3284,6 +3284,25 @@ end)()
     check(Fa.ClothFor(9).id == 2589 and Fa.ClothFor(30).id == 4306 and Fa.ClothFor(60).id == 14047, "farm: cloth for your level")
     check(Fa.IsHumanoid(9101) and not Fa.IsHumanoid(9102) and not Fa.IsHumanoid(9103), "farm: humanoids by faction, no golems")
 
+    -- Skins
+    local skinning; local wasSkin = Ga.Skinning; Ga.Skinning = function() return skinning end
+    check(Ga.SkinNeed(8) == 1 and Ga.SkinNeed(15) == 50 and Ga.SkinNeed(30) == 150, "farm: the skill a beast takes")
+    check(Fa.Parse("skins").kind == "skin" and Fa.Parse("leather").kind == "skin" and Fa.Parse("light leather 20").id == 2318 and Fa.Parse("heavy").kind == "leather" and Fa.Parse("item:4304").kind == "leather", "farm: skins and leathers")
+    mobs[9102][2] = 189; mobs[9106] = { "Adult Plainstrider", 189, 8, "AH" }; mobs[9107] = { "Gray Forest Wolf", 38, 16 }; mobs[9108] = { "Off-Duty Pack Kodo", 0, 8, "AH" }
+    for id = 9106, 9108 do NI.info[id] = { min = mobs[id][3], max = mobs[id][3], rank = 0, flags = 0, friendly = mobs[id][4], zone = 14 } end
+    check(Fa.IsBeast(9102) and Fa.IsBeast(9107) and not Fa.IsBeast(9106) and not Fa.IsBeast(9108) and not Fa.IsBeast(9101), "farm: beasts by faction and name")
+    local function skin(text) Fa.Find(Fa.Parse(text)); idle(); return Fa.results[1] end
+    check(not skin("skins") and Fa.why:find("not learned Skinning", 1, true), "farm: skins need Skinning")
+    local lv = S.level; S.level = 20; skinning = 1
+    local sk = skin("skins"); check(sk and sk.names == "Mottled Boar", "farm: neutral beasts, only those your skill can skin: " .. tostring(sk and sk.names or Fa.why))
+    check(not skin("light leather") == false, "farm: a leather by the beast's level")
+    NI.info[9102], NI.info[9106] = nil, nil; check(not skin("skins") and Fa.why:find("Skinning 60", 1, true), "farm: says what skill is missing: " .. tostring(Fa.why))
+    skinning = 60; sk = skin("skins"); check(sk and sk.names == "Gray Forest Wolf", "farm: more skill, more beasts")
+    Fa.Start(Fa.target, sk); idle(); P.Replan(true); check(P.plan.farm and P.plan.steps[1].action == "Kill and skin Gray Forest Wolf", "farm: the card says to skin them"); ns.char.farm = nil; idle()
+    S.level = 12; check(not skin("light leather") and Fa.why:find("above your level", 1, true), "farm: says when the beasts are too high: " .. tostring(Fa.why))
+    S.level = lv; Ga.Skinning = wasSkin; for id = 9106, 9108 do NI.info[id] = nil end
+    NI.info[9102] = { min = 8, max = 8, rank = 0, flags = 0, friendly = "AH", zone = 14 }
+
     -- The loops
     local function find(text) Fa.Find(Fa.Parse(text)); idle(); return Fa.results[1] end
     local l = find("herbs")

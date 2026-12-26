@@ -133,7 +133,7 @@ function Fo.OpenMenu(owner)
         if Ex.Zone() then root:CreateButton("Stop exploring (" .. Ex.Name() .. ")", function() Ex.Stop() end) end
         local farm = ns.Farm.Active()
         if farm then root:CreateButton("Stop farming (" .. tostring(farm.name) .. ")", function() ns.Farm.Stop() end) end
-        root:CreateButton("Farm herbs, ore, cloth or items...", function() ns.FarmPanel.Show() end)
+        root:CreateButton("Farm herbs, ore, skins, cloth or items...", function() ns.FarmPanel.Show() end)
         local here = (ns.Geo.PlayerPoint() or {}).area
         if here then
             root:CreateButton("This zone (" .. tostring(ns.Geo.AreaName(here)) .. ")", function() Fo.SetZone(here) end)

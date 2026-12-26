@@ -1,4 +1,4 @@
--- Farm: loops to farm herbs, ore, chests, cloth, or an item that mobs drop.
+-- Farm: loops to farm herbs, ore, chests, cloth, leather, or an item that mobs drop.
 --
 -- For something to farm, every zone for your level gets a loop: its spots in small
 -- groups, the richest part of the zone, in the shortest round trip that fits a lap. The
@@ -6,7 +6,8 @@
 -- While farming (ns.char.farm) the loop is the route. Laps repeat until you stop.
 --
 -- Spots are QuestieDB's spawn points. Not all are up at the same time.
--- QuestieDB has no creature types, so humanoids (for cloth) go by faction.
+-- QuestieDB has no creature types, so humanoids (for cloth) and beasts to skin go by
+-- faction and name.
 
 local _, ns = ...
 if ns.disabled then return end
@@ -32,6 +33,15 @@ local CLOTH = {
     { id = 14047, name = "Runecloth", lo = 51, hi = 63 },
 }
 Fa.CLOTH = CLOTH
+-- Leather by the level of the beast, roughly: neighbors overlap in the game.
+local LEATHER = {
+    { id = 2318, name = "Light Leather", lo = 5, hi = 16 }, { id = 2319, name = "Medium Leather", lo = 17, hi = 27 },
+    { id = 4234, name = "Heavy Leather", lo = 28, hi = 38 }, { id = 4304, name = "Thick Leather", lo = 39, hi = 49 },
+    { id = 8170, name = "Rugged Leather", lo = 50, hi = 63 },
+}
+Fa.LEATHER = LEATHER
+local BAND = {}
+for _, list in ipairs({ CLOTH, LEATHER }) do for _, c in ipairs(list) do BAND[c.id] = c end end
 -- Factions of humanoid tribes and gangs. Left out on purpose: Timbermaw (414), whose
 -- reputation you would lose.
 local HUMANOID = {}
@@ -45,6 +55,30 @@ local BEASTS = { "Golem", "Reaver$", "Worg$", "Hound$", "Hydra$", "Battleboar", 
 
 -- Home zones of a side, with its guards on the roads: fine for the other side, but not first.
 local HOME = { [1413] = "Horde", [1421] = "Horde", [1432] = "Alliance", [1436] = "Alliance", [1439] = "Alliance", [1433] = "Alliance" }
+-- Beasts to skin. Whole factions: wolves and hyenas, bears, raptors, basilisks, gorillas,
+-- nightsabers, whelps, mountain boars, gazelles.
+local BEAST = {}
+for _, f in ipairs({ 38, 44, 48, 49, 60, 66, 72, 188, 1094 }) do BEAST[f] = true end
+-- In factions that hold a bit of everything, by name. Animals that may not be skinnable
+-- (plainstriders, bats, owls, giraffes) are left out.
+local BEAST_MIXED = { [0] = true, [7] = true, [14] = true, [15] = true, [16] = true, [50] = true, [103] = true, [189] = true }
+local HIDES = { "Boar$", "Goretusk", "Longsnout", "Zhevra", "Kodo", "Stag$", "Courser", "Wild Buck", "Bear$", "Shardtooth", "Ursera$", "Crocolisk", "Daggermaw", "Tiger", "Tigress",
+                "Panther", "Jaguar", "Jaguero", "Lion$", "Cougar", "Leopard", "Frostsaber", "Moonstalker", "^Savannah", "^Ridge Stalker", "^Ridge Huntress", "^Flatland Prowler",
+                "Yeti", "Feral Scar", "Rage Scar", "Ice Thistle", "Thunder Lizard", "Thunderhead$", "Stormhide", "Stormsnout", "Lightning Hide", "Thresh", "Raptor", "Ravasaur", "Worg$", "Wolf$", "Coyote",
+                "Diemetradon", "Cloud Serpent", "Wyvern", "Pridewing", "Chimaera", "^Chillwind", "Tortoise", "Snapjaw", "Whelp$", "Broodling", "Hatchling$", "Swine" }
+local NOT_WILD = { "^Riding ", "^Swift ", "^Theresa ", "Kodobane", "^Pack ", "Off%-Duty", "Caravan", "Captured", "^Spectral", "Spider", "Silithid", "Plaguebat", "Frenzy", "Bloodpetal", "^Tainted", "Companion", "Widow", "Gloomrise", "Thunderhawk", "Hippogryph" }
+
+function Fa.IsBeast(id)
+    local ok, faction = pcall(ns.LibQuestieDB.Npc.factionID, id)
+    faction = ok and faction or 0
+    if not BEAST[faction] and not BEAST_MIXED[faction] then return false end
+    local name = ns.Data.NpcName(id) or ""
+    for _, p in ipairs(NOT_WILD) do if name:find(p) then return false end end
+    if BEAST[faction] then return true end
+    for _, p in ipairs(HIDES) do if name:find(p) then return true end end
+    return false
+end
+
 local ENEMY_START = { Alliance = { [1411] = true, [1412] = true, [1420] = true }, Horde = { [1426] = true, [1429] = true, [1438] = true } }
 
 function Fa.IsHumanoid(id)
@@ -63,10 +97,12 @@ end
 
 -- What to farm -----------------------------------------------------------------------------
 
--- A target: { kind = herb/ore/both/chest/node/cloth/item, name, id, node }
-Fa.NAMES = { herb = "Herbs", ore = "Ore", both = "Herbs and ore", chest = "Chests" }
+-- A target: { kind = herb/ore/both/chest/node/skin/leather/cloth/item, name, id, node }
+Fa.NAMES = { herb = "Herbs", ore = "Ore", both = "Herbs and ore", chest = "Chests", skin = "Skins" }
 
-local function mode(t) return (t.kind == "cloth" or t.kind == "item") and "mob" or "node" end
+local MOBS = { cloth = true, item = true, skin = true, leather = true }
+local function mode(t) return MOBS[t.kind] and "mob" or "node" end
+local function skins(t) return t.kind == "skin" or t.kind == "leather" end
 
 local function trim(s) return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", "")) end
 
@@ -86,11 +122,15 @@ function Fa.Parse(text)
     elseif low == "ore" or low == "ores" or low == "mining" then t = { kind = "ore" }
     elseif low == "both" or low == "herbs and ore" then t = { kind = "both" }
     elseif low == "chests" or low == "chest" or low == "treasure" then t = { kind = "chest" }
+    elseif low == "skins" or low == "skin" or low == "skinning" or low == "leather" then t = { kind = "skin" }
     elseif low == "cloth" then t = Fa.ClothFor(ns.State.level) end
     if t then t.name = t.name or Fa.NAMES[t.kind]; t.want = want; return t end
-    if low == "" then return nil, "Say what to farm: herbs, ore, chests, cloth, or the name of an item." end
+    if low == "" then return nil, "Say what to farm: herbs, ore, chests, skins, cloth, or the name of an item." end
     for _, c in ipairs(CLOTH) do
         if link == c.id or (not link and #low >= 3 and c.name:lower():find(low, 1, true)) then return { kind = "cloth", id = c.id, name = c.name, want = want } end
+    end
+    for _, c in ipairs(LEATHER) do
+        if link == c.id or (not link and #low >= 5 and c.name:lower():find(low, 1, true) == 1) then return { kind = "leather", id = c.id, name = c.name, want = want } end
     end
     if not link and #low >= 3 then
         local node = ns.Gather.FindNode((low:gsub("%s+ore$", "")))
@@ -108,7 +148,7 @@ function Fa.Parse(text)
     end
     local name = id and I.name(id)
     if not name then return nil, "Nothing to farm called \"" .. text .. "\". Items need their full name, or shift-click one into the box." end
-    for _, c in ipairs(CLOTH) do if c.id == id then return { kind = "cloth", id = id, name = name, want = want } end end
+    if BAND[id] then return { kind = BAND[id].name:find("Leather") and "leather" or "cloth", id = id, name = name, want = want } end
     local node = ns.Gather.FindNode(name:lower(), true)
     if node then return { kind = "node", node = node, name = name, id = id, want = want } end
     local drops = I.npcDrops(id)
@@ -155,10 +195,24 @@ end
 local function mobSpots(t)
     local NI, level, hard = ns.NpcIndex, ns.State.level, ns.GetMode() == "hardcore"
     local top = level + (hard and -1 or 1)
-    local ids, band = {}, nil
+    local ids, band = {}, BAND[t.id]
+    local skill = skins(t) and ns.Gather.Skinning()
+    if skins(t) and not skill then return {}, "You have not learned Skinning." end
+    local lowSkill, highBeast
     if t.kind == "item" then ids = ns.LibQuestieDB.Item.npcDrops(t.id) or {}
+    elseif skill then
+        -- Neutral animals too, which are in no list of enemies.
+        for id, info in pairs(NI.info) do
+            if (info.rank or 0) == 0 and (info.flags or 0) == 0 and (id < 200000 or id >= 250000) and info.max >= 3
+                and (not band or (info.min >= band.lo and info.max <= band.hi)) and Fa.IsBeast(id) then
+                if info.max > top then highBeast = true end
+                if ns.Gather.SkinNeed(info.max) <= skill then ids[#ids + 1] = id
+                elseif info.max <= top then lowSkill = math.min(lowSkill or 999, ns.Gather.SkinNeed(info.max)) end
+            end
+            U.Yield()
+        end
+        table.sort(ids)
     else
-        for _, c in ipairs(CLOTH) do if c.id == t.id then band = c end end
         for _, z in pairs(NI.byZone) do
             for _, id in ipairs(z.hostile) do
                 local info = NI.info[id]
@@ -178,7 +232,7 @@ local function mobSpots(t)
                     if not Geo.IsDungeonArea(area) then
                         for _, c in ipairs(list) do
                             local p = c[1] and c[1] >= 0 and Geo.FromArea(area, c[1], c[2])
-                            if p then out[area] = out[area] or {}; table.insert(out[area], { p = p, name = ns.Data.NpcName(id), level = info.max }) end
+                            if p then out[area] = out[area] or {}; table.insert(out[area], { p = p, name = ns.Data.NpcName(id), level = info.max, need = skill and ns.Gather.SkinNeed(info.max) or nil }) end
                         end
                     end
                 end
@@ -186,7 +240,8 @@ local function mobSpots(t)
         end
         U.Yield()
     end
-    return out, tooHigh and "The mobs that drop it are above your level." or nil
+    if lowSkill and not next(out) then return out, string.format("%s needs Skinning %d.", t.kind == "skin" and "The next beast" or t.name, lowSkill) end
+    return out, (tooHigh or highBeast) and (skill and "The beasts that have it are above your level." or "The mobs that drop it are above your level.") or nil
 end
 
 -- The loop ------------------------------------------------------------------------------------
@@ -340,6 +395,7 @@ local function look(t)
     local me, level, out, high = Geo.PlayerPoint(), ns.State.level, {}, false
     local herb, mine = ns.Gather.Skills()
     local skill = m == "node" and t.kind ~= "chest" and math.max(herb or 1, mine or 1, 50)
+        or t.kind == "skin" and math.max(1, math.min(ns.Gather.Skinning() or 1, ns.Gather.SkinNeed(level)))
     for area, list in pairs(spots) do
         if not zoneOk(area, m) then high = true
         elseif #list >= MIN_SPOTS then
@@ -347,7 +403,7 @@ local function look(t)
             if loop then
                 loop.area, loop.name = area, Fa.ZoneName(area)
                 loop.away = me and Geo.TravelTime(me, loop.stops[1].p, level) or 0
-                -- Nodes near your skill are worth the most; a long trip has to pay off.
+                -- Nodes and beasts near your skill are worth the most; a long trip has to pay off.
                 loop.score = loop.value / loop.seconds * (skill and (0.25 + loop.need / skill) or 1) / (1 + loop.away / 600)
                 local home = HOME[Geo.UiMapForArea(area)]
                 if home and home ~= ns.State.faction then loop.score = loop.score * 0.6 end
@@ -438,7 +494,7 @@ function Fa.Steps()
         p.area = p.area or a.area
         local what = names(c.names)
         steps[#steps + 1] = { quest = Fa.STOP, kind = "farm", point = p, stop = c, work = c.up * WORK[m], title = "Farm " .. a.name,
-                              action = m == "mob" and ("Kill " .. what) or ("Look for " .. what .. (c.n > 1 and string.format(" (%d spots)", c.n) or "")) }
+                              action = m == "mob" and ((skins(a) and "Kill and skin " or "Kill ") .. what) or ("Look for " .. what .. (c.n > 1 and string.format(" (%d spots)", c.n) or "")) }
     end
     return steps
 end

@@ -34,6 +34,18 @@ function Ga.Skills()
     return known[182] and known[182].rank or nil, known[186] and known[186].rank or nil
 end
 
+-- Skill in Skinning, or nil when not learned.
+function Ga.Skinning()
+    local known = ns.Professions and ns.Professions.Known()
+    return known and known[393] and known[393].rank or nil
+end
+
+-- Skinning skill a beast of this level takes.
+function Ga.SkinNeed(level)
+    if level <= 10 then return 1 end
+    return level <= 20 and (level - 10) * 10 or level * 5
+end
+
 local idsByName = {}
 local function ids(name)
     if idsByName[name] == nil then
