@@ -31,7 +31,7 @@ function Snd.Play(name, test)
 end
 
 -- Accepting, handing in, trainers and merchants have a window and a sound of their own.
-local QUIET = { pickup = true, turnin = true, train = true, vendor = true, sell = true, shop = true, flightpath = true, rest = true }
+local QUIET = { pickup = true, turnin = true, train = true, vendor = true, sell = true, shop = true, flightpath = true, bind = true, rest = true }
 ns.On("WS_STEP_DONE", function(step) if not QUIET[step.kind] then Snd.Play("step") end end)
 ns.On("WS_BAGS_FULL", function() Snd.Play("bags") end)
 

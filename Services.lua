@@ -184,25 +184,28 @@ local function noteFlight(npc)
     ns.char.flightNpcs[npc] = true
 end
 
--- Every flight master for your faction: { npc, point }. Built once.
-local flightMasters
-local function allFlightMasters()
-    if flightMasters and flightMasters.faction == ns.State.faction then return flightMasters end
-    local NI, flag = ns.NpcIndex, ns.LibQuestieDB.Enum.npcFlags.FLIGHT_MASTER
+-- Every NPC of one service for your faction: { npc, point }. Built once per service.
+local serviceNpcs = {}
+local function allWith(flagName)
+    local faction = ns.State.faction
+    local key = flagName .. tostring(faction)
+    if serviceNpcs[key] then return serviceNpcs[key] end
+    local NI, flag = ns.NpcIndex, ns.LibQuestieDB.Enum.npcFlags[flagName]
     if not NI.ready or not flag then return {} end
-    flightMasters = { faction = ns.State.faction }
+    local list = {}
     for area, z in pairs(NI.byZone) do
         for _, id in ipairs(z.service) do
             local rec = NI.info[id]
-            if NI.HasFlag(rec.flags, flag) and NI.FriendlyTo(rec.friendly, ns.State.faction)
+            if NI.HasFlag(rec.flags, flag) and NI.FriendlyTo(rec.friendly, faction)
                 and (not DRUID_ONLY[id] or ns.State.classFile == "DRUID") then
                 local p = NI.Points(id, area, 2)[1]
-                if p then flightMasters[#flightMasters + 1] = { npc = id, point = p } end
+                if p then list[#list + 1] = { npc = id, point = p } end
             end
         end
     end
-    table.sort(flightMasters, function(a, b) return a.npc < b.npc end)
-    return flightMasters
+    table.sort(list, function(a, b) return a.npc < b.npc end)
+    serviceNpcs[key] = list
+    return list
 end
 
 -- The least extra seconds a stop could cost on this route, going in straight lines.
@@ -223,20 +226,25 @@ local function leastDetour(route, from, p, speed)
     return best
 end
 
--- Unknown flight masters the route passes, cheapest first. Only a few: each costs a
--- real travel time search.
-function Sv.FlightStops(route, from, level, limit)
+-- NPCs of one service the route passes within `limit` extra seconds, closest first, at
+-- most `cap`: each costs a real travel time search. skip(m) leaves one out.
+function Sv.NearRoute(flagName, route, from, level, limit, cap, skip)
     local near, speed = {}, Geo.GroundSpeed(level)
-    for _, m in ipairs(allFlightMasters()) do
-        if not Sv.KnowsFlight(m.npc, m.point) and ns.Danger.ZoneWalkFactor(Geo.UiMapForArea(m.point.area), level) == 1 then
+    for _, m in ipairs(allWith(flagName)) do
+        if not skip(m) and ns.Danger.ZoneWalkFactor(Geo.UiMapForArea(m.point.area), level) == 1 then
             local d = leastDetour(route, from, m.point, speed)
             if d <= limit then near[#near + 1] = { npc = m.npc, point = m.point, d = d } end
         end
     end
     table.sort(near, function(a, b) if a.d ~= b.d then return a.d < b.d end return a.npc < b.npc end)
+    for i = #near, cap + 1, -1 do near[i] = nil end
+    return near
+end
+
+-- Unknown flight masters the route passes, cheapest first.
+function Sv.FlightStops(route, from, level, limit)
     local out = {}
-    for i = 1, math.min(#near, 3) do
-        local m = near[i]
+    for i, m in ipairs(Sv.NearRoute("FLIGHT_MASTER", route, from, level, limit, 3, function(m) return Sv.KnowsFlight(m.npc, m.point) end)) do
         local p, name = Geo.Copy(m.point), ns.Data.NpcName(m.npc)
         p.name, p.npc, p.who = name, m.npc, "npc"
         out[i] = { quest = Sv.FLIGHT, kind = "flightpath", point = p, npc = m.npc, work = 10,
@@ -251,7 +259,7 @@ local function flightMasterHere()
     local id = ns.Util.Usable(guid) and guid and tonumber((select(6, strsplit("-", guid))))
     if id then return id end
     local me, best, bestD = Geo.PlayerPoint(), nil, 40
-    for _, m in ipairs(me and allFlightMasters() or {}) do
+    for _, m in ipairs(me and allWith("FLIGHT_MASTER") or {}) do
         local d = m.point.c == me.c and Geo.Distance(me, m.point) or math.huge
         if d < bestD then best, bestD = m.npc, d end
     end

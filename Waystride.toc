@@ -38,6 +38,7 @@ Legacy.lua
 Professions.lua
 Shopping.lua
 Services.lua
+Hearth.lua
 Gather.lua
 OnTheWay.lua
 Pet.lua
@@ -53,6 +54,7 @@ Navigation.lua
 UI.lua
 KillsPanel.lua
 GearPanel.lua
+LogCleanup.lua
 AutoQuest.lua
 Offered.lua
 ItemButton.lua

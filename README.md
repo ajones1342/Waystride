@@ -317,6 +317,18 @@ Turn-in run in the step list's menu (or `/ws turnin`) plans the fastest trip to 
 
 A second button beside the step list targets what the current step is about: the quest giver, the mobs to kill, or the mobs that drop the item. It works in combat; bind a key to it under Key Bindings > AddOns > Waystride. During a fight it keeps the names it had when the fight started, and only drops a living target for one of those. Turn on "Mark the mob with a skull" in settings to have it set a raid marker too.
 
+## Hearthstone advice
+
+When the route passes an inn and using your Hearthstone from there would save at least 5 minutes later on, a stop is added to set it ("Suggest an inn when it saves" in settings, 0 turns it off). It takes the cooldown and where the Hearthstone is set now into account. Setting it is always your click. Right-click the card to leave that inn out.
+
+## Quest log cleanup
+
+`/ws questlog`, or the step list's menu, lists the quests in your log that only take up space: failed ones, grey ones, and ones you cannot do now, each with the reason. Every quest has its own Drop button, which asks before anything is dropped. Finished quests, class quests and quests you chose to wait on are never listed. When your log is nearly full, one line in chat reminds you.
+
+## Route line
+
+A line on the world map joins the numbered pins in route order, starting from where you stand. While Shortest Path Forever draws the way to the first stops itself, the pins and the line carry on after those.
+
 ## New flight paths
 
 When the route passes a flight master you do not know, a stop is added to learn the path, as long as it costs at most 2 extra minutes ("Learn flight paths within" in settings, 0 turns it off). Flight paths you learned before installing Waystride count as unknown until you open a flight map on that continent once. Right-click the card to leave one out.

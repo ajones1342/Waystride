@@ -121,16 +121,21 @@ function G.Build()
     G.built = true
 end
 
+-- Seconds until the Hearthstone can be used, or nil without one (or when hidden).
+function G.HearthWait()
+    local count = (C_Item and C_Item.GetItemCount and C_Item.GetItemCount(HEARTH_ITEM)) or 0
+    if not ns.Util.Usable(count) or count < 1 then return nil end
+    local getCd = (C_Container and C_Container.GetItemCooldown) or GetItemCooldown
+    if not getCd then return 0 end
+    local start, duration = getCd(HEARTH_ITEM)
+    if not ns.Util.Usable(start) then return nil end
+    if not start or start == 0 then return 0 end
+    return math.max(0, start + duration - GetTime())
+end
+
 function G.HearthReady()
     if not G.built then G.Build() end
-    if not G.hearthNode then return false end
-    local count = (C_Item and C_Item.GetItemCount and C_Item.GetItemCount(HEARTH_ITEM)) or 0
-    if not ns.Util.Usable(count) or count < 1 then return false end
-    local getCd = (C_Container and C_Container.GetItemCooldown) or GetItemCooldown
-    if not getCd then return true end
-    local start, duration = getCd(HEARTH_ITEM)
-    if not ns.Util.Usable(start) then return false end
-    return not start or start == 0 or (start + duration - GetTime()) <= 0
+    return G.hearthNode ~= nil and G.HearthWait() == 0
 end
 
 -- Dijkstra over the node graph from point a. Small binary heap.

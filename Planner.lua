@@ -912,6 +912,7 @@ function P.Build(opts)
     end
     plan.questSteps = questSteps
     P.AddFlights(plan, from, level)
+    P.AddInn(plan, from, level)
     P.AddPet(plan, start)
     if questSteps == 0 or mainShort then
         -- Nothing doable now, or in main quests mode too little to do. Find the next level where something opens up, and
@@ -940,9 +941,33 @@ function P.Build(opts)
     return plan
 end
 
+-- Where an extra stop costs least in a finished route, and the seconds it adds.
+-- Running quest timers and training first keep their place at the front.
+local function cheapestSpot(steps, stop, from, level)
+    local first = P.AfterTimers(steps)
+    if steps[first] and ns.Services.LeadsRoute(steps[first]) then first = first + 1 end
+    local at, cost
+    for pos = first, #steps + 1 do
+        local d = insertDelta(steps, pos, stop, from, level)
+        if not cost or d < cost then at, cost = pos, d end
+    end
+    return at, cost
+end
+
+-- An inn worth setting the Hearthstone at (Hearth.lua).
+function P.AddInn(plan, from, level)
+    if not ns.Hearth or (plan.questSteps or 0) == 0 then return end
+    local steps = plan.steps
+    local ok, best = U.Try(ns.Hearth.Suggest, steps, from, level, function(stop) return cheapestSpot(steps, stop, from, level) end)
+    if not ok then ns.ReportError("Hearthstone advice", best) return end
+    if not best then return end
+    table.insert(steps, best.index, best.stop)
+    plan.seconds = routeTime(steps, from, level)
+    setEtas(steps, from, level)
+end
+
 -- Flight masters you do not know, where the finished route passes them. Last, because
--- any later change of order could leave one far off the way. Running quest timers and
--- training first keep their place at the front.
+-- any later change of order could leave one far off the way.
 function P.AddFlights(plan, from, level)
     local steps = plan.steps
     local limit = (ns.profile.flightPathMinutes or 0) * 60
@@ -950,14 +975,9 @@ function P.AddFlights(plan, from, level)
     if limit <= 0 or (plan.questSteps or 0) == 0 then return end
     local ok, stops = U.Try(ns.Services.FlightStops, steps, from, level, limit)
     if not ok then ns.ReportError("flight path stops", stops) return end
-    local first, taken = P.AfterTimers(steps), 0
-    if steps[first] and ns.Services.LeadsRoute(steps[first]) then first = first + 1 end
+    local taken = 0
     for _, stop in ipairs(stops) do
-        local at, cost
-        for pos = first, #steps + 1 do
-            local d = insertDelta(steps, pos, stop, from, level)
-            if not cost or d < cost then at, cost = pos, d end
-        end
+        local at, cost = cheapestSpot(steps, stop, from, level)
         if at and cost - stop.work <= limit then
             table.insert(steps, at, stop)
             taken = taken + 1
@@ -1085,6 +1105,7 @@ local function stepDone(step)
     if step.kind == "vendor" or step.kind == "shop" then return ns.Services.visitedMerchant end
     if step.kind == "sell" then return not ns.Services.selling end
     if step.kind == "flightpath" then return ns.Services.KnowsFlight(step.npc, step.point) end
+    if step.kind == "bind" then return ns.Hearth.BoundAt(step.point) end
     if step.kind == "rest" then return false end
     if step.kind == "explore" then
         if ns.Explore.IsExplored(step.map, step.key) then return true end
@@ -1594,6 +1615,7 @@ function P.BuildCompletionist(opts)
     plan.seconds = routeTime(plan.steps, from, level)
     setEtas(plan.steps, from, level)
     P.AddFlights(plan, from, level)
+    P.AddInn(plan, from, level)
     P.AddPet(plan, start)
 
     if plan.questSteps == 0 and level < (S.maxLevel or 60) then

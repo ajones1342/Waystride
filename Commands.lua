@@ -40,6 +40,7 @@ local HELP = {
     "/ws auto on|off  accept and turn in quests automatically (hold Shift to skip once)",
     "/ws reward upgrade|value|ask  how to pick among quest rewards (upgrade: best for your spec)",
     "/ws gear [list|auto|<spec>|equip off/quest/all|reset]  open the gear window; the rest changes it from chat",
+    "/ws questlog  quests in your log that only take up space, with a button to drop each",
     "/ws turnin  plan the fastest trip to hand in every completed quest (again to stop)",
     "/ws replan  rebuild the route now",
     "/ws skip <questId>, /ws unskip <questId|all>",
@@ -63,7 +64,7 @@ local function setNumber(key, v, lo, hi)
 end
 
 local MODULES = { "Core", "Util", "Geo", "State", "Harvester", "Data", "NpcIndex", "Filter", "Score", "Danger", "Group",
-    "Gear", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Gather", "Completionist", "Main", "Planner", "Travel", "SPF", "Navigation", "UI", "GearPanel", "AutoQuest", "ItemButton", "TargetButton", "Sounds",
+    "Gear", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Hearth", "Gather", "Completionist", "Main", "Planner", "Travel", "SPF", "Navigation", "UI", "GearPanel", "LogCleanup", "AutoQuest", "ItemButton", "TargetButton", "Sounds",
     "MapPins", "Panels", "Share", "Settings", "Commands" }
 
 local function status()
@@ -593,6 +594,8 @@ function ns.HandleCommand(msg)
         else
             ns.Print("Reward choice is upgrade, value or ask.")
         end
+    elseif cmd == "questlog" then
+        ns.LogCleanup.Toggle()
     elseif cmd == "gear" then
         local word, rest = arg:lower():match("^(%S*)%s*(.-)$")
         if word == "" then
@@ -628,6 +631,7 @@ function ns.HandleCommand(msg)
             wipe(ns.char.skipped)
             ns.Completionist.UnskipAreas()
             ns.Services.UnskipFlights()
+            ns.Hearth.Unskip()
         elseif tonumber(arg) then ns.char.skipped[tonumber(arg)] = nil end
         ns.Fire("WS_REPLAN", "unskip")
     elseif cmd == "why" then

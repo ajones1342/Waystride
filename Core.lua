@@ -118,6 +118,7 @@ ns.defaults = {
         sellWhenFull = true,      -- bags full: the closest merchant goes to the front of the route
         minFreeSlots = 3,
         flightPathMinutes = 2,    -- learn flight paths that cost at most this many extra minutes (0: off)
+        hearthMinutes = 5,        -- suggest an inn to set the Hearthstone at when it saves this many minutes (0: off)
         targetButton = true,      -- a button (and key) that targets the current step's mob or NPC
         targetMark = false,       -- it also puts a skull on the mob
         soundStep = true,         -- sound cues: step done, dangerous quest next, bags full
@@ -126,6 +127,7 @@ ns.defaults = {
         sessionMinutes = 0,       -- 0 = no session budget
         gatherHints = true,
         mapPins = true,
+        mapRoute = true,          -- a line joins the pins in route order
         lockoutHours = 24,
         restWarning = true,
         addonWarnings = true,     -- note at login when a recommended addon is missing

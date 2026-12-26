@@ -209,7 +209,7 @@ function GetLibQuestieDB() return Lib end
 
 -- Load the addon ------------------------------------------------------------------
 local ns = {}
-local files = { "Core", "Util", "Geo", "Data/TravelData", "Data/Holidays", "Data/Explore", "State", "Harvester", "Data", "NpcIndex", "Holiday", "Filter", "Score", "Danger", "Defer", "Group", "Gear", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Gather", "OnTheWay", "Pet", "Cleanup", "Explore", "Focus", "Completionist", "MainQuests", "Planner", "Travel", "SPF", "Navigation", "UI", "KillsPanel", "GearPanel", "AutoQuest", "Offered", "ItemButton", "TargetButton", "Sounds", "MapPins", "Panels", "Share", "Addons", "Settings", "Commands" }
+local files = { "Core", "Util", "Geo", "Data/TravelData", "Data/Holidays", "Data/Explore", "State", "Harvester", "Data", "NpcIndex", "Holiday", "Filter", "Score", "Danger", "Defer", "Group", "Gear", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Hearth", "Gather", "OnTheWay", "Pet", "Cleanup", "Explore", "Focus", "Completionist", "MainQuests", "Planner", "Travel", "SPF", "Navigation", "UI", "KillsPanel", "GearPanel", "LogCleanup", "AutoQuest", "Offered", "ItemButton", "TargetButton", "Sounds", "MapPins", "Panels", "Share", "Addons", "Settings", "Commands" }
 for _, f in ipairs(files) do
     local chunk = assert(loadfile(f .. ".lua"))
     chunk("Waystride", ns)
@@ -2829,6 +2829,109 @@ end)()
     check(pcall(ns.Fire, "PLAYER_REGEN_ENABLED"), "target: and runs after")
     ns.char.taxi, ns.char.flightNpcs, P.plan = oldTaxi, nil, oldPlan
     ns.profile.flightPathMinutes = 2
+end)()
+
+;(function() -- Hearthstone advice, quest log cleanup, route line
+    local He, Lc, MP, P, Geo = ns.Hearth, ns.LogCleanup, ns.MapPins, ns.Planner, ns.Geo
+    local keep = { count = C_Item.GetItemCount, cost = Geo.TravelTime, wait = ns.Graph.HearthWait, near = ns.Services.NearRoute, plan = P.plan,
+                   print = ns.Print, hearth = ns.char.hearth, bind = GetBindLocation, sub = GetSubZoneText, min = ns.profile.hearthMinutes }
+    -- A made-up trip: the inn is next to step 1, step 3 is far from step 2 but close to the inn.
+    local function pt(x) local p = Geo.FromUiMap(1411, x, 50); p.name = "p" .. x return p end
+    local me, a, far, back, inn = pt(10), pt(12), pt(90), pt(14), pt(13)
+    local steps = { { quest = 1, kind = "pickup", point = a, work = 5 }, { quest = 1, kind = "objective", point = far, work = 60 }, { quest = 1, kind = "turnin", point = back, work = 5 } }
+    Geo.TravelTime = function(p, q) return math.abs(p.mx - q.mx) * 10 end
+    local wait = 0
+    ns.Graph.HearthWait = function() return wait end
+    ns.Services.NearRoute = function(_, _, _, _, _, _, skip) local m = { npc = 301, point = inn } return skip(m) and {} or { m } end
+    ns.char.hearth, ns.char.innSkip, ns.profile.hearthMinutes = nil, nil, 5
+    local index = 2
+    local function suggest() return He.Suggest(steps, me, 10, function() return index, 20 end) end
+    local s = suggest()
+    check(s and s.index == 2 and s.stop.kind == "bind" and s.stop.saves == 760 - 60 - 10 - 20, "hearth: suggests the inn, with the time saved: " .. tostring(s and s.stop.saves))
+    check(P.Describe(s.stop):find("Innkeeper Grosk", 1, true) and inn.npc == nil, "hearth: the card names the innkeeper, the shared point stays clean")
+    index = 3; check(suggest() == nil, "hearth: an inn right before the trip saves nothing"); index = 2
+    ns.profile.hearthMinutes = 20; check(suggest() == nil, "hearth: too little saved"); ns.profile.hearthMinutes = 0; check(suggest() == nil, "hearth: 0 turns it off"); ns.profile.hearthMinutes = 5
+    wait = 3600; check(suggest() == nil, "hearth: still on cooldown by then"); wait = nil; check(suggest() == nil, "hearth: no Hearthstone"); wait = 0
+    ns.char.hearth = { map = 1411, mx = 14, my = 50, name = "Close by" }; check(suggest() == nil, "hearth: already set close to there")
+    ns.char.hearth = { map = 1411, mx = 13, my = 50, name = "Here" }; check(He.BoundAt(inn) and suggest() == nil, "hearth: already set at that inn")
+    ns.char.hearth = nil; He.Skip(301); check(suggest() == nil, "hearth: a skipped inn stays out"); He.Unskip(); check(suggest() ~= nil, "hearth: unskip brings it back")
+    Geo.TravelTime, ns.Graph.HearthWait, ns.Services.NearRoute = keep.cost, keep.wait, keep.near
+    P.plan = { steps = { s.stop }, quests = {}, seconds = 0, xp = 0 }
+    check(pcall(ns.UI.Refresh), "hearth: the card draws")
+    ns.char.hearth = { map = 1411, mx = 13, my = 50 }; P.Advance(); check(#P.plan.steps == 0, "hearth: setting it finishes the stop")
+    GetBindLocation, GetSubZoneText = function() return "Razor Hill" end, function() return "The Den" end
+    ns.char.hearth = { map = 1411, mx = 13, my = 50, name = "Goldshire" }; He.Check(); check(ns.char.hearth == nil, "hearth: an old spot is forgotten")
+    GetSubZoneText = function() return "Razor Hill" end; He.Check(); check(ns.char.hearth and ns.char.hearth.name == "Razor Hill", "hearth: learned by standing there")
+    GetBindLocation, GetSubZoneText = keep.bind, keep.sub
+
+    -- Quest log cleanup
+    local oldActive, oldLevel, oldFailed = ns.State.active, ns.State.level, C_QuestLog.IsFailed
+    local function q(level, extra) local e = { complete = false, title = nil, level = level, objectives = { { finished = false, have = 2, need = 6 } } } for k, v in pairs(extra or {}) do e[k] = v end return e end
+    ns.State.level = 10
+    ns.State.active = { [5] = q(3), [1] = q(8), [2] = q(10), [7] = q(20), [3] = q(3, { complete = true }), [6] = q(3) }
+    ns.Data.Get(6).classQuest = true
+    P.plan = { steps = { { quest = 1, kind = "objective" } }, quests = {}, seconds = 0, xp = 0 }
+    C_QuestLog.IsFailed = function(id) return id == 1 end
+    local by, list = {}, Lc.List()
+    for _, e in ipairs(list) do by[e.id] = e end
+    check(by[5] and by[5].kind == "grey" and by[5].why:find("Grey", 1, true) and by[5].progress == "2/6", "log: a grey quest with its progress")
+    check(by[1] and by[1].kind == "failed" and by[1].inRoute and list[#list].id == 1, "log: failed; what the route still uses comes last")
+    check(by[2] and by[2].kind == "stuck" and by[2].why:find("Elite", 1, true), "log: an elite quest you are alone for: " .. tostring(by[2] and by[2].why))
+    check(not by[3] and not by[6], "log: finished and class quests are never listed")
+    C_QuestLog.IsFailed = nil; ns.char.deferred = { [2] = 14 }
+    local waits = true; for _, e in ipairs(Lc.List()) do if e.id == 2 or e.id == 1 then waits = false end end
+    check(waits, "log: a quest you chose to wait on, or can do, is not listed"); ns.char.deferred = nil
+    -- Dropping goes through a question, and only ever drops the quest asked for.
+    local selected, marked, dropped, asked = 99, nil, {}, nil
+    C_QuestLog.SetSelectedQuest = function(id) selected = id end
+    C_QuestLog.GetSelectedQuest = function() return selected end
+    C_QuestLog.SetAbandonQuest = function() marked = selected end
+    C_QuestLog.GetAbandonQuest = function() return marked end
+    C_QuestLog.AbandonQuest = function() dropped[#dropped + 1] = marked end
+    StaticPopupDialogs, StaticPopup_Show = {}, function(_, name, _, data) asked = data end
+    ns.Print = function() end
+    Lc.Ask(by[5]); check(asked and asked.id == 5 and #dropped == 0, "log: Drop asks first")
+    StaticPopupDialogs.WAYSTRIDE_DROP.OnAccept(nil, asked); check(#dropped == 1 and dropped[1] == 5 and selected == 99, "log: yes drops that quest and restores the selection")
+    C_QuestLog.GetAbandonQuest = function() return 2 end; check(not Lc.Drop(5) and #dropped == 1, "log: nothing dropped when the game marked another quest")
+    check(not Lc.Drop(4242) and #dropped == 1, "log: nor a quest you do not have")
+    for _, k in ipairs({ "SetSelectedQuest", "GetSelectedQuest", "SetAbandonQuest", "GetAbandonQuest", "AbandonQuest" }) do C_QuestLog[k] = nil end
+    check(not Lc.Drop(5), "log: says so without the game functions"); StaticPopupDialogs, StaticPopup_Show = nil, nil
+    check(pcall(ns.HandleCommand, "questlog"), "log: the command opens the window")
+    ns.Data.Get(6).classQuest = false
+    ns.State.active, ns.State.level, C_QuestLog.IsFailed = oldActive, oldLevel, oldFailed
+
+    -- Route line
+    local other = pt(50); other = Geo.Copy(other); other.map = 9999
+    local route = { { point = a }, { anywhere = true }, { point = far }, { point = other }, { point = back }, { point = inn }, { point = inn } }
+    local pins, legs = MP.Layout(route, 1411, 0)
+    check(#pins == 5 and pins[2].index == 3, "map: pins keep the route's numbers")
+    check(#legs == 2 and legs[1].from == a and legs[1].to == far and legs[2].from == back, "map: no line across a trip to another map, or to the same spot: " .. #legs)
+    pins, legs = MP.Layout(route, 1411, 1)
+    check(#pins == 4 and #legs == 2 and legs[1].from == a, "map: carries on after the stops Shortest Path draws")
+    local long = {}; for i = 1, 20 do long[i] = { point = pt(i) } end
+    pins, legs = MP.Layout(long, 1411, 3); check(#pins == 8 and #legs == 8, "map: at most eight pins")
+
+    -- The whole refresh, with a map that keeps track of what is drawn
+    local drawn, spots, anchor = 0, {}, {}
+    local create, provider, map = CreateFrame, ns.Nav.Provider, WorldMapFrame
+    local base = getmetatable(UIParent).__index
+    local function frame(over) return setmetatable({}, { __index = function(_, k) return over[k] or base(nil, k) end }) end
+    local canvas = frame({ GetWidth = function() return 1000 end, GetHeight = function() return 600 end, GetEffectiveScale = function() return 0.5 end, CreateLine = function() end })
+    local up = UIParent; UIParent = frame({ GetEffectiveScale = function() return 1 end })
+    CreateFrame = function() return frame({ GetParent = function() return canvas end, SetPoint = function(_, _, _, _, x) anchor[#anchor + 1] = x end,
+        CreateLine = function() return frame({ Show = function() drawn = drawn + 1 end, SetEndPoint = function(_, _, _, x) spots[#spots + 1] = x end }) end }) end
+    WorldMapFrame = frame({ IsShown = function() return true end, GetMapID = function() return 1411 end }); WorldMapFrame.ScrollContainer = { Child = canvas }
+    ns.Nav.Provider = function() return "own" end
+    MP.pins = {}
+    P.plan = { steps = { { quest = 1, kind = "pickup", point = a }, { quest = 1, kind = "turnin", point = far } }, quests = {}, seconds = 0, xp = 0 }
+    local okM, err = pcall(MP.Refresh)
+    check(okM and drawn == 2 and spots[1] == 900 and spots[2] == 120, "map: a line between the pins and one from you: " .. tostring(err) .. " " .. drawn)
+    check(anchor[1] == 60, "map: pins sit on their spot when the map is zoomed: " .. tostring(anchor[1]))
+    drawn = 0; ns.profile.mapRoute = false; MP.Refresh(); check(drawn == 0, "map: the line can be turned off"); ns.profile.mapRoute = true
+    drawn = 0; ns.profile.mapPins = false; MP.Refresh(); check(drawn == 0, "map: and goes with the pins"); ns.profile.mapPins = true
+    CreateFrame, UIParent, WorldMapFrame, ns.Nav.Provider = create, up, map, provider
+    MP.pins, MP.lines, MP.first = {}, {}, nil
+    P.plan, ns.Print, ns.char.hearth, ns.profile.hearthMinutes = keep.plan, keep.print, keep.hearth, keep.min
 end)()
 
 print(string.format("\n%d passed, %d failed", passes, failures))

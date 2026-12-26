@@ -239,6 +239,8 @@ local function recordHearth()
     if ns.Graph then ns.Graph.Invalidate() end
 end
 
+H.RecordHearth = recordHearth
+
 ns.On("HEARTHSTONE_BOUND", function() recordHearth() end)
 ns.On("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spellId)
     if unit == "player" and spellId == HEARTH_SPELL then hearthing = true end

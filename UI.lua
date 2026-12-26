@@ -27,6 +27,7 @@ local KIND_LABEL = {
     explore = { "EXPLORE", 0.4, 0.8, 1.0 },
     shop = { "RESTOCK", 0.9, 0.9, 0.9 },
     flightpath = { "FLIGHT PATH", 0.5, 0.85, 1.0 },
+    bind = { "HEARTHSTONE", 0.6, 0.8, 1.0 },
 }
 
 -- Icon for a step: the yellow ! and ? for accept and turn in, and a hint of the
@@ -48,6 +49,7 @@ local SPECIAL_ICONS = {
     explore = "Interface\\Icons\\INV_Misc_Spyglass_02",
     shop = "Interface\\Icons\\INV_Misc_Bag_10",
     flightpath = "Interface\\Icons\\Ability_Hunter_EagleEye",
+    bind = "Interface\\Icons\\INV_Misc_Rune_01",
 }
 local function stepIcon(step)
     if SPECIAL_ICONS[step.kind] then return SPECIAL_ICONS[step.kind] end
@@ -148,6 +150,9 @@ function UI.OpenMenu(owner)
         root:CreateDivider()
         local n = UI.gearUpgrades or 0
         root:CreateButton(n > 0 and string.format("Gear  |cff4dff66(%d upgrade%s)|r", n, n == 1 and "" or "s") or "Gear", function() ns.GearPanel.Toggle() end)
+        local drop = 0
+        for _, e in ipairs(ns.LogCleanup.List()) do if not e.inRoute then drop = drop + 1 end end
+        root:CreateButton(drop > 0 and string.format("Quest log cleanup  (%d)", drop) or "Quest log cleanup", function() ns.LogCleanup.Toggle() end)
         root:CreateButton("Info (why this step, dungeons, forecast)", function() ns.Panels.Toggle() end)
         root:CreateDivider()
         root:CreateButton(ns.profile.collapsed and "Show upcoming steps" or "Hide upcoming steps", function()
@@ -163,7 +168,7 @@ end)
 menuBtn:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
     GameTooltip:AddLine("Waystride menu")
-    GameTooltip:AddLine("Replan, turn-in run, gear, info and settings. Right-click opens settings.", 1, 1, 1, true)
+    GameTooltip:AddLine("Replan, turn-in run, gear, quest log cleanup, info and settings. Right-click opens settings.", 1, 1, 1, true)
     local n = UI.gearUpgrades or 0
     if n > 0 then GameTooltip:AddLine(string.format("%d gear upgrade%s in your bags.", n, n == 1 and "" or "s"), 0.3, 1, 0.4) end
     GameTooltip:Show()
@@ -989,6 +994,17 @@ function UI.Skip(questId)
             if st.kind == "flightpath" then
                 ns.Services.SkipFlight(st.npc)
                 ns.Print("Leaving out the flight path at " .. tostring(st.point.name) .. ". /ws unskip all brings it back.")
+                ns.Fire("WS_REPLAN", "skip")
+                return
+            end
+        end
+        return
+    end
+    if questId == ns.Hearth.BIND then
+        for _, st in ipairs(ns.Planner.plan and ns.Planner.plan.steps or {}) do
+            if st.kind == "bind" then
+                ns.Hearth.Skip(st.npc)
+                ns.Print("Not suggesting " .. tostring(st.point.name) .. " for your Hearthstone. /ws unskip all brings it back.")
                 ns.Fire("WS_REPLAN", "skip")
                 return
             end

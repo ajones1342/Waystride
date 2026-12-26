@@ -252,6 +252,8 @@ checkbox("Auto-select flight paths", function() return P().autoFlight end,
     "When you open a flight map, take the flight that gets you to the next step fastest. Hold Shift while talking to the flight master to choose yourself.")
 stepper("Learn flight paths within", "flightPathMinutes", 0, 10, 1,
     "Stop at a flight master you do not know yet when it adds at most this much time to the route. 0 turns it off. Right-click the card to leave one out.", " min")
+stepper("Suggest an inn when it saves", "hearthMinutes", 0, 20, 1,
+    "Add a stop to set your Hearthstone at an inn on the way when using it from there saves at least this much time later. 0 turns it off. Right-click the card to leave that inn out.", " min")
 checkbox("Warn when a recommended addon is missing", function() return P().addonWarnings end,
     function(v) P().addonWarnings = v end,
     "At login, say when Shortest Path Forever or Legacy Forever is not installed or turned off. /ws addons ignore <name> leaves out one.")
@@ -421,9 +423,11 @@ stepper("Longest Legacy detour", "legacyDetourSeconds", 0, 300, 15, "Extra secon
 
 section("Display")
 checkbox("World map pins", function() return P().mapPins end, function(v) P().mapPins = v; if ns.MapPins then ns.MapPins.Refresh() end end,
-    "Numbered pins for the next steps on the world map (not shown while Shortest Path draws the route).", 1)
+    "Numbered pins for the next steps on the world map. While Shortest Path draws the way to the first stops, the pins start after those.", 1)
+checkbox("Route line", function() return P().mapRoute end, function(v) P().mapRoute = v; if ns.MapPins then ns.MapPins.Refresh() end end,
+    "A line on the world map that joins the pins in route order. Needs World map pins.", 2)
 checkbox("Gathering hints", function() return P().gatherHints end, function(v) P().gatherHints = v; changed(false) end,
-    "With Herbalism or Mining, list nodes near the next steps.", 2)
+    "With Herbalism or Mining, list nodes near the next steps.")
 checkbox("Let Waypoint UI show the way", function() return P().spfHideArrow end,
     function(v) P().spfHideArrow = v; if ns.SPF then ns.SPF.ApplyArrowPreference() end end,
     "With Shortest Path Forever and Waypoint UI both installed, hide Shortest Path's arrow and let Waypoint UI's marker follow its route.")
