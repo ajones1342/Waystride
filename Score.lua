@@ -176,6 +176,8 @@ function Sc.Value(rec, level)
         if ns.profile.classChainFocus and not ns.Planner.trial then v = v * 2 + 1500 end
     end
     v = v * Sc.UpgradeFactor(rec)
+    -- The gear you are after, and what leads to it.
+    if ns.GearFinder and not ns.Planner.trial and ns.GearFinder.IsGoal(rec.id) then v = v * 2 + 1500 end
     if ns.Danger then v = v * ns.Danger.ValueFactor(rec, level) end
     -- Opted-in holiday quests while their event is on: done first.
     if ns.Holiday and ns.Holiday.Wanted(rec.id) then v = v * 3 + 1500 end

@@ -209,7 +209,7 @@ function GetLibQuestieDB() return Lib end
 
 -- Load the addon ------------------------------------------------------------------
 local ns = {}
-local files = { "Core", "Util", "Geo", "Data/TravelData", "Data/Holidays", "Data/Explore", "State", "Harvester", "Data", "NpcIndex", "Holiday", "Filter", "Score", "Danger", "Defer", "Group", "Gear", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Hearth", "Gather", "OnTheWay", "Pet", "Cleanup", "Explore", "Focus", "Completionist", "MainQuests", "Party", "Planner", "Travel", "SPF", "Navigation", "UI", "KillsPanel", "GearPanel", "LogCleanup", "Pace", "PacePanel", "AutoQuest", "Offered", "ItemButton", "TargetButton", "Sounds", "MapPins", "Panels", "Share", "Addons", "Settings", "Commands" }
+local files = { "Core", "Util", "Geo", "Data/TravelData", "Data/Holidays", "Data/Explore", "State", "Harvester", "Data", "NpcIndex", "Holiday", "Filter", "Score", "Danger", "Defer", "Group", "Gear", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Hearth", "Gather", "OnTheWay", "Pet", "Cleanup", "Explore", "Focus", "Completionist", "MainQuests", "Party", "Planner", "Travel", "SPF", "Navigation", "UI", "KillsPanel", "GearPanel", "GearFinder", "FinderPanel", "LogCleanup", "Pace", "PacePanel", "AutoQuest", "Offered", "ItemButton", "TargetButton", "Sounds", "MapPins", "Panels", "Share", "Addons", "Settings", "Commands" }
 for _, f in ipairs(files) do
     local chunk = assert(loadfile(f .. ".lua"))
     chunk("Waystride", ns)
@@ -3151,6 +3151,102 @@ end)()
     IsInGroup, IsInRaid, UnitName, GetTime, C_Timer.After, C_ChatInfo, GetNumGroupMembers = keep.group, keep.raid, keep.name, keep.get, keep.after, keep.chat, keep.n
     S.active, S.activeCount, P.plan, ns.char.party, ns.Print, ns.char.focus, ns.char.mainQuests = keep.active, keep.count, keep.plan, keep.party, keep.print, keep.focus, keep.main
     StaticPopupDialogs, StaticPopup_Show, ns.profile.partySync, Pt.members = keep.popups, keep.show, keep.sync, {}
+end)()
+
+-- Gear finder --------------------------------------------------------------------------
+;(function()
+    local Gf, G, P, S, NI = ns.GearFinder, ns.Gear, ns.Planner, ns.State, ns.NpcIndex
+    local spin = 0; while (ns.Util.IsRunning("plan") or ns.Util.IsRunning("gearfind")) and spin < 5000 do ns.Util.Step(); spin = spin + 1 end
+    local keep = { item = ns.LibQuestieDB.Item, info = GetItemInfo, C_Item = C_Item, inv = GetInventoryItemLink, print = ns.Print, plan = P.plan, active = S.active, count = S.activeCount, file = S.classFile,
+                   npc = NI.info, ready = NI.ready, spec = ns.char.gearSpec, dungeons = ns.Dungeons.List, geo = ns.Geo.dungeons, prep = ns.char.dungeonPrep, done = S.completed, focus = ns.profile.classChainFocus, choice = ns.profile.rewardChoice }
+    local said, owned, loaded = {}, {}, {}
+    ns.Print = function(t) said[#said + 1] = t end
+    -- id = { class, sub, loc, item level, agility, source... }
+    local gear = {
+        [7001] = { 4, 2, "INVTYPE_LEGS", 10, 12, quests = { 8 } }, [7002] = { 4, 2, "INVTYPE_LEGS", 10, 3, quests = { 8 } },
+        [7003] = { 4, 2, "INVTYPE_HAND", 10, 9, quests = { 43 } }, [7004] = { 4, 2, "INVTYPE_HAND", 10, 9, quests = { 3 } },
+        [7005] = { 4, 4, "INVTYPE_HEAD", 10, 30, quests = { 8 } }, [7006] = { 4, 2, "INVTYPE_HEAD", 40, 30, quests = { 8 } },
+        [7007] = { 4, 2, "INVTYPE_FEET", 11, 7, drops = { 8001 } }, [7008] = { 4, 2, "INVTYPE_FEET", 11, 20, drops = { 8002 } },
+        [7009] = { 4, 2, "INVTYPE_FEET", 11, 20, drops = { 8003 } }, [7010] = { 4, 2, "INVTYPE_WAIST", 12, 6, vendors = { 8004, 8005 } },
+        [7011] = { 4, 2, "INVTYPE_WRIST", 12, 8, drops = { 8006 } }, [7012] = { 4, 2, "INVTYPE_CHEST", 10, 1, quests = { 8 } },
+        [7013] = { 4, 2, "INVTYPE_WAIST", 12, 9, vendors = { 8004 }, quality = 4 }, [7014] = { 4, 2, "INVTYPE_SHOULDER", 9, 5, quests = { 40 } },
+    }
+    local function id(l) return tonumber(tostring(l):match("%d+")) end
+    ns.LibQuestieDB.Item = setmetatable({ GetAllIds = function() local o = {} for k in pairs(gear) do o[#o + 1] = k end return o end,
+        class = function(i) return gear[i] and gear[i][1] end, subClass = function(i) return gear[i] and gear[i][2] end, itemLevel = function(i) return gear[i] and gear[i][4] end, requiredLevel = function() return 0 end,
+        questRewards = function(i) return gear[i] and gear[i].quests end, npcDrops = function(i) return gear[i] and gear[i].drops or keep.item.npcDrops(i) end, vendors = function(i) return gear[i] and gear[i].vendors end }, { __index = keep.item })
+    GetItemInfo = function(l) local g = loaded[id(l)] and gear[id(l)] or l == "worn" and { 4, 2, "INVTYPE_CHEST", 10, 5 } if not g then return nil end
+        return "Item " .. tostring(l), l, g.quality or 2, g[4], 1, "", "", 1, g[3], 1, 100, g[1], g[2], 1 end
+    C_Item = { GetItemStats = function(l) local g = l == "worn" and { [5] = 5 } or gear[id(l)] return g and { ITEM_MOD_AGILITY_SHORT = g[5] } end, GetItemCount = function(i) return owned[i] or 0 end,
+               GetItemInfoInstant = function(i) return i, "", "", gear[i][3] end, RequestLoadItemDataByID = function(i) loaded[i] = true end }
+    GetInventoryItemLink = function(_, slot) return slot == 5 and "worn" or nil end
+    local spawn = { [14] = { { 55, 55 } } }
+    for n = 8001, 8006 do npcs[n] = { name = "Npc " .. n, spawns = spawn, zoneID = 14 } end
+    NI.ready = true
+    NI.info = setmetatable({ [8001] = { min = 10, max = 10, rank = 4, flags = 0, zone = 14 }, [8002] = { min = 10, max = 10, rank = 0, flags = 0, zone = 14 }, [8003] = { min = 20, max = 20, rank = 4, flags = 0, zone = 14 },
+        [8004] = { min = 30, max = 30, rank = 0, flags = 4, friendly = "H", zone = 14 }, [8005] = { min = 30, max = 30, rank = 0, flags = 4, friendly = "A", zone = 14 }, [8006] = { min = 12, max = 12, rank = 1, flags = 0, zone = 718 } }, { __index = keep.npc })
+    ns.Geo.dungeons = { [718] = { "The Test Caverns" } }
+    ns.Dungeons.List = function() return { { key = "TC", name = "Test Caverns", map = 1411, x = 40, y = 40, min = 8, max = 12, faction = 3, quests = {} } } end
+    S.active, S.activeCount, S.classFile, ns.char.gearSpec, ns.char.gearGoal, ns.profile.classChainFocus = {}, 0, "HUNTER", nil, nil, true
+    ns.Data.Invalidate(); G.Forget(true); Gf.Forget()
+    P.forget = true; P.Replan(true)
+    local function look()
+        Gf.Search(); local n = 0
+        while ns.Util.IsRunning("gearfind") and n < 5000 do ns.Util.Step(); n = n + 1 end
+        local by = {}; for _, e in ipairs(Gf.list) do by[e.id] = e end return by
+    end
+    local by = look()
+    check(by[7001] and by[7001].source.quest == 8 and by[7001].slot == 7, "finder: a quest reward that beats an empty slot")
+    check(Gf.list[1].gain >= Gf.list[#Gf.list].gain and by[7001].gain > by[7002].gain, "finder: the biggest first")
+    check(not by[7005] and not by[7006], "finder: no plate for a hunter, no slips in the data")
+    check(not by[7012], "finder: worse than what you wear is no find")
+    check(not by[7003] and by[7004] and by[7004].source.how and by[7004].source.quest == 3, "finder: only quests within reach")
+    check(by[7007] and by[7007].source.kind == "drop" and not by[7008] and not by[7009], "finder: rare mobs at your level, no common ones")
+    check(by[7010] and by[7010].source.kind == "vendor" and by[7010].source.npc == 8004 and not by[7013] and Gf.Cost(by[7010]) == 500, "finder: vendors of your side, nothing that takes tokens")
+    check(by[7011] and by[7011].source.kind == "dungeon" and by[7011].source.dungeon == "TC" and Gf.Describe(by[7011].source):find("Npc 8006", 1, true), "finder: dungeon drops name the dungeon and the boss")
+    ns.SetMode("hardcore"); G.Forget(true); by = look(); check(not by[7011] and not by[7007], "finder: hardcore leaves out dungeons and mobs near your level"); ns.SetMode("normal"); by = look()
+    check(next(ns.Filter.assumeDone) == nil, "finder: leaves the planner's notes alone")
+    ns.Filter.assumeDone[99] = true; look(); check(ns.Filter.assumeDone[99], "finder: also those of a plan in the making"); ns.Filter.assumeDone[99] = nil
+
+    -- The route favors quests with an upgrade
+    check(ns.Rewards.IsUpgrade(8) and not ns.Rewards.IsUpgrade(7) and ns.Score.UpgradeFactor({ id = 8 }) > 1, "finder: a quest you have not picked up counts as an upgrade")
+    ns.profile.gearFinder = false; check(not ns.Rewards.IsUpgrade(8), "finder: not when switched off"); ns.profile.gearFinder = true
+
+    -- Going for one: a quest and what leads to it, ahead of class quests
+    local chain = by[7004]; local lead = {}
+    Gf.Go(chain); P.Replan(true)
+    for i, st in ipairs(P.plan.steps) do if st.quest and st.quest > 0 then lead[#lead + 1] = st.quest end end
+    check(Gf.IsGoal(3) and Gf.IsGoal(1) and not Gf.IsGoal(6), "finder: the goal and the quests before it")
+    local first = {}; for i, st in ipairs(P.plan.steps) do if st.kind == "objective" then first[st.quest] = first[st.quest] or i end end
+    check(first[1] and first[3] and first[6] and first[1] < first[6] and first[3] < first[6], "finder: they lead the route: " .. table.concat(lead, ","))
+    check(P.plan.quests[6], "finder: class quests come after")
+    local steps = { { quest = 6, kind = "pickup" }, { quest = 13, kind = "pickup", before = 1 }, { quest = 13, kind = "turnin" }, { quest = 1, kind = "pickup" }, { quest = 1, kind = "turnin" } }
+    P.FocusClass(steps, true)
+    check(steps[1].quest == 13 and steps[3].quest == 1 and steps[5].quest == 6, "finder: a lead-in comes along instead of holding the goal back")
+    Gf.Go(by[7014] or { id = 7014, source = { kind = "quest", quest = 40, name = "Old Errand" } }); P.Replan(true)
+    check(P.plan.quests[40], "finder: a grey quest is fine when you are after its reward")
+    ns.profile.rewardChoice = "upgrade"; loaded[7001], loaded[7002] = true, true
+    ns.char.gearGoal = { id = 7002, name = "x", kind = "quest", quest = 8 }
+    check(ns.AutoQuest.ChooseReward(2, function(i) return "item:" .. 7000 + i end) == 2, "finder: hands in for the reward you were after")
+    S.completed = setmetatable({ [8] = true }, { __index = keep.done }); Gf.Check(); check(not Gf.Goal(), "finder: the quest is done, so is the goal"); S.completed = keep.done
+    -- A vendor or a mob is a stop at the front, until you have the item
+    Gf.Go(by[7010]); P.Replan(true)
+    check(P.plan.steps[1].kind == "gear" and P.plan.steps[1].action:find("Npc 8004", 1, true) and pcall(ns.UI.Refresh), "finder: the vendor leads the route")
+    P.Replan(true, true); local stops = 0; for _, st in ipairs(P.plan.steps) do if st.kind == "gear" then stops = stops + 1 end end; check(stops == 1, "finder: one stop, not one per plan")
+    owned[7010] = 1; Gf.Check(); P.Replan(true); check(not Gf.Goal() and P.plan.steps[1].kind ~= "gear", "finder: got it, the normal route is back")
+    Gf.Go(by[7011]); check(ns.char.dungeonPrep == "TC", "finder: a dungeon is prepared"); Gf.Clear(); check(not ns.char.dungeonPrep and not Gf.Clear(), "finder: and let go")
+
+    -- The window
+    local Fp = ns.FinderPanel
+    check(#Fp.Shown() == #Gf.list, "finder: the window shows every find")
+    Fp.off.quest = true; Fp.slot = 6; check(#Fp.Shown() == 1 and Fp.Shown()[1].e.id == 7010, "finder: filters"); Fp.off.quest, Fp.slot = nil, nil
+    check(pcall(Fp.Refresh) and pcall(ns.HandleCommand, "gear find") and pcall(ns.HandleCommand, "gear find stop") and Fp.Status(3):find("3 upgrades", 1, true), "finder: the window and the command")
+
+    for n = 8001, 8006 do npcs[n] = nil end
+    ns.LibQuestieDB.Item, GetItemInfo, C_Item, GetInventoryItemLink, ns.Print = keep.item, keep.info, keep.C_Item, keep.inv, keep.print
+    NI.info, NI.ready, ns.Dungeons.List, ns.Geo.dungeons, ns.char.dungeonPrep, ns.char.gearSpec, ns.char.gearGoal = keep.npc, keep.ready, keep.dungeons, keep.geo, keep.prep, keep.spec, nil
+    P.plan, S.active, S.activeCount, S.classFile, ns.profile.classChainFocus, ns.profile.rewardChoice = keep.plan, keep.active, keep.count, keep.file, keep.focus, keep.choice
+    G.Forget(true); Gf.Forget(); Gf.list, Gf.byQuest = {}, {}; ns.Data.Invalidate()
 end)()
 
 -- Lead-in quests come before the quest they lead to -------------------------------------

@@ -148,6 +148,7 @@ for i, slot in ipairs(SLOTS) do
         parts(r.link, slot == 17)
         GameTooltip:Show()
     end)
+    r.icon:SetScript("OnClick", function() ns.FinderPanel.Show(slot) end)
     r.name = label(r)
     r.name:SetPoint("LEFT", r.icon, "RIGHT", 6, 0)
     r.name:SetWidth(170)
@@ -206,6 +207,13 @@ all:SetScript("OnClick", function()
     if not ok then ns.Print(why) end
 end)
 tip(all, "Equip upgrades", "Put on every soulbound upgrade in your bags, one after the other. Items that would bind to you, and items you took off yourself, are left for their own Equip button.")
+
+local find = CreateFrame("Button", nil, w, "UIPanelButtonTemplate")
+find:SetSize(110, 22)
+find:SetPoint("TOPLEFT", 362, -52)
+find:SetText("Find upgrades")
+find:SetScript("OnClick", function() ns.FinderPanel.Toggle() end)
+tip(find, "Find upgrades", "Upgrades you could go and get now from quests, dungeons, vendors and mobs. Click a slot's icon here to see only that slot.")
 
 local reset = CreateFrame("Button", nil, w, "UIPanelButtonTemplate")
 reset:SetSize(120, 24)

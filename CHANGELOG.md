@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Gear finder ("Find upgrades" in the gear window, the menu or `/ws gear find`): upgrades you could go and get now from quests, dungeons, vendors and rare mobs, rated for your spec, the biggest first. Go puts one at the front of your route, with the quests that lead to it. Filter by slot and source.
+- Quests you have not picked up yet count as a gear upgrade too when a reward beats what you wear, so the route favors them and the step card says so. "Find gear upgrades" in settings turns this off.
 - Fixed: a lead-in quest ("go and see so-and-so") could be routed after the quest it leads to, when it is no longer offered. It now comes first, or is left out when that is not worth it.
 - Party sync: party members who also have Waystride see each other's quest progress on the step card and in the Info window's Group tab. On by default, "Share with your party" in settings turns it off. Nothing leaves your party, and nothing is sent in raids.
 - Shared route: one player leads (menu, Group tab or `/ws party lead`), the others are asked whether to follow. Followers do the leader's quests in the leader's order, plus the steps only they still need. Quests a follower cannot do stay out of their route, and the leader's planner favors quests everyone can do.

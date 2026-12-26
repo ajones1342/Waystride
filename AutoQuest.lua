@@ -74,6 +74,11 @@ function AQ.ChooseReward(count, linkFor)
         if mode == "ask" then
             return nil, best and string.format("your choice; best for your spec: %s, %s", linkFor(best), c.text) or "your choice"
         end
+        -- The item you are going for, picked in the gear finder.
+        local goal = ns.GearFinder and ns.GearFinder.Goal()
+        for i = 1, goal and count or 0 do
+            if tonumber(tostring(linkFor(i)):match("item:(%d+)")) == goal.id then return i, "upgrade", "the one you were after" end
+        end
         if best then
             local spec = ns.Gear.Spec()
             return best, "upgrade", c.text .. (spec and not c.byLevel and " for " .. spec.name or "")

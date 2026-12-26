@@ -22,7 +22,10 @@ local function check(questId)
 end
 
 function R.IsUpgrade(questId)
-    if not ns.State.active[questId] then return false end
+    if not ns.State.active[questId] then
+        local link = ns.GearFinder and ns.GearFinder.QuestUpgrade(questId)
+        return link ~= nil, link
+    end
     local c = R.cache[questId]
     if c == nil then
         local ok, found, link = pcall(check, questId)

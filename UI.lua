@@ -28,6 +28,7 @@ local KIND_LABEL = {
     shop = { "RESTOCK", 0.9, 0.9, 0.9 },
     flightpath = { "FLIGHT PATH", 0.5, 0.85, 1.0 },
     bind = { "HEARTHSTONE", 0.6, 0.8, 1.0 },
+    gear = { "GEAR UPGRADE", 0.4, 1.0, 0.5 },
 }
 
 -- Icon for a step: the yellow ! and ? for accept and turn in, and a hint of the
@@ -50,6 +51,7 @@ local SPECIAL_ICONS = {
     shop = "Interface\\Icons\\INV_Misc_Bag_10",
     flightpath = "Interface\\Icons\\Ability_Hunter_EagleEye",
     bind = "Interface\\Icons\\INV_Misc_Rune_01",
+    gear = "Interface\\Icons\\INV_Chest_Chain",
 }
 local function stepIcon(step)
     if SPECIAL_ICONS[step.kind] then return SPECIAL_ICONS[step.kind] end
@@ -155,6 +157,9 @@ function UI.OpenMenu(owner)
         root:CreateDivider()
         local n = UI.gearUpgrades or 0
         root:CreateButton(n > 0 and string.format("Gear  |cff4dff66(%d upgrade%s)|r", n, n == 1 and "" or "s") or "Gear", function() ns.GearPanel.Toggle() end)
+        root:CreateButton("Gear finder (upgrades to go and get)", function() ns.FinderPanel.Toggle() end)
+        local goal = ns.GearFinder.Goal()
+        if goal then root:CreateButton("|cff66dd66Stop going for " .. tostring(goal.name) .. "|r", function() ns.GearFinder.Clear() end) end
         local drop = 0
         for _, e in ipairs(ns.LogCleanup.List()) do if not e.inRoute then drop = drop + 1 end end
         root:CreateButton(drop > 0 and string.format("Quest log cleanup  (%d)", drop) or "Quest log cleanup", function() ns.LogCleanup.Toggle() end)

@@ -391,6 +391,8 @@ do
     b:SetScript("OnClick", function() ns.GearPanel.Show() end)
     tooltip(b, "What you wear, how it rates, and the upgrades in your bags with Equip buttons.")
 end
+checkbox("Find gear upgrades", function() return P().gearFinder end, function(v) P().gearFinder = v; ns.GearFinder.Soon(1); changed() end,
+    "Look for upgrades you could get now, in the background, and favor quests that reward one. Off: the gear finder only looks while its window is open.")
 checkbox("Gear rating on item tooltips", function() return P().gearTooltip end, function(v) P().gearTooltip = v end,
     "Show what an item is worth to your spec, and how it compares with what you wear.")
 

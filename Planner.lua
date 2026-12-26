@@ -1124,6 +1124,7 @@ local function stepDone(step)
     end
     if step.kind == "vendor" or step.kind == "shop" then return ns.Services.visitedMerchant end
     if step.kind == "sell" then return not ns.Services.selling end
+    if step.kind == "gear" then return ns.GearFinder.Have(step.item) end
     if step.kind == "flightpath" then return ns.Services.KnowsFlight(step.npc, step.point) end
     if step.kind == "bind" then return ns.Hearth.BoundAt(step.point) end
     if step.kind == "rest" then return false end
@@ -1180,20 +1181,29 @@ function P.IsFocus(rec)
     local f = ns.char and ns.char.focus
     if f and f.quest == rec.id then return true end
     if rec.classQuest and ns.profile.classChainFocus then return true end
+    if ns.GearFinder and ns.GearFinder.IsGoal(rec.id) then return true end
     return ns.Holiday ~= nil and ns.Holiday.Wanted(rec.id)
 end
 
 -- Class chain focus: class quest steps move to the front in their own order.
 -- A class quest whose pickup waits on a non-class quest still in the route stays
 -- where it is, so every pickup still follows what it needs.
-function P.FocusClass(steps)
+-- With `goal`, only the quests of the item you are going for move; those lead even
+-- the class quests.
+function P.FocusClass(steps, goal)
     local S = ns.State
     local isClass = {}
     for _, st in ipairs(steps) do
         local q = st.quest
         if q and q > 0 and isClass[q] == nil then
             local rec = ns.Data.Get(q)
-            isClass[q] = P.IsFocus(rec)
+            if goal then isClass[q] = ns.GearFinder.IsGoal(q) else isClass[q] = P.IsFocus(rec) end
+        end
+    end
+    -- A lead-in to the item's quests comes along rather than holding them back.
+    if goal then
+        for _ = 1, 3 do
+            for _, st in ipairs(steps) do if st.before and isClass[st.before] and st.quest > 0 then isClass[st.quest] = true end end
         end
     end
     -- Drop quests that depend on something staying behind; repeat until stable.
@@ -1224,6 +1234,7 @@ function P.FocusClass(steps)
     for i = 1, #steps do steps[i] = nil end
     for _, st in ipairs(front) do steps[#steps + 1] = st end
     for _, st in ipairs(rest) do steps[#steps + 1] = st end
+    if not goal and not P.trial and ns.GearFinder and ns.GearFinder.Goal() then P.FocusClass(steps, true) end
     return true
 end
 
@@ -1319,6 +1330,13 @@ function P.PlaceSell(plan)
         changed = true
     end
     return changed
+end
+
+-- The vendor or mob with the item you are after leads whatever route it is.
+function P.PlaceGear(plan)
+    for i = #plan.steps, 1, -1 do if plan.steps[i].kind == "gear" then table.remove(plan.steps, i) end end
+    local step = ns.GearFinder and not P.turnIn and ns.GearFinder.Step()
+    if step then table.insert(plan.steps, P.AfterTimers(plan.steps), step) end
 end
 
 -- Steps for a quest you do not have, with no pickup ahead of them in the route,
@@ -1971,6 +1989,7 @@ function P.Replan(sync, keep)
             result = { steps = {}, quests = {}, seconds = 0, xp = 0, level = ns.State.level, candidates = 0,
                        builtAt = time(), failed = tostring(result) }
         end
+        P.PlaceGear(result)
         P.PlaceSell(result)
         P.plan = result
         ns.Fire("WS_PLAN_UPDATED", P.plan)
@@ -2020,6 +2039,7 @@ function P.Replan(sync, keep)
             P.Replan()
             return
         end
+        P.PlaceGear(plan)
         P.PlaceSell(plan)
         if plan.steps[1] then plan.steps[1].headSince = plan.steps[1].headSince or GetTime() end
         ns.Fire("WS_PLAN_UPDATED", plan)

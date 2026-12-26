@@ -55,6 +55,8 @@ Navigation.lua
 UI.lua
 KillsPanel.lua
 GearPanel.lua
+GearFinder.lua
+FinderPanel.lua
 LogCleanup.lua
 Pace.lua
 PacePanel.lua

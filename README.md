@@ -309,6 +309,16 @@ The weights are estimates for solo leveling, not simulation results. Weapons are
 
 Auto-equip is off by default. "Quest rewards" puts on better gear that quests gave you, "Best in my bags" any better soulbound gear you carry (`/ws gear equip off`, `quest` or `all`). It waits until you are out of combat and away from merchants, the bank, mail, trades and auctions. It never binds an item to you or ends its trade time (it tells you about the upgrade once instead), fills only empty trinket slots, keeps a tank's shield and a rogue's dagger, does not swap a hunter between bows and guns, and leaves weapons alone while you hold a fishing pole. What you take off for something weaker stays off; `/ws gear reset` allows it again. If another addon also equips gear for you, use only one of them.
 
+### Gear finder
+
+"Find upgrades" in the gear window (or `/ws gear find`, or the step list's menu) lists the upgrades you could get now, the biggest first: quest rewards, dungeon drops, vendor items, and drops of rare and elite mobs. Click a slot's icon in the gear window to see only that slot. The buttons at the top leave out a kind of source.
+
+- Only what is within reach is listed: quests you can take now or after up to 4 earlier ones, dungeons and mobs for your level, vendors of your side. Hardcore leaves out elites, and dungeons unless you allow them.
+- Go puts the item at the front of your route. For a quest reward that is the quest and what leads to it, even far away; for a vendor or a mob a stop; for a dungeon its quests and entrance. When you hand the quest in, that reward is picked for you if quest rewards go by your spec. Stop, or getting the item, brings your normal route back.
+- Item sources come from QuestieDB. It does not know drop chances, so a drop can take many tries. Vendor prices are estimates. Items with random stats ("of the Bear") rate lower than they may turn out, and trinkets show only while a trinket slot is empty.
+
+The search runs in the background after login, level-ups and turn-ins, and lets the route favor quests that reward an upgrade. "Find gear upgrades" in settings limits it to while the window is open.
+
 ## Turn-in run
 
 Turn-in run in the step list's menu (or `/ws turnin`) plans the fastest trip to hand in every completed quest in your log, using flights, rides and your Hearthstone. It ends by itself when everything is handed in. Pick it again to stop early.

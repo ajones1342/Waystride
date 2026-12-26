@@ -308,23 +308,7 @@ local wearCache = {}
 -- Can your character wear this right now?
 local function wearable(f)
     if wearCache[f.link] ~= nil then return wearCache[f.link] end
-    local cls, level = class(), ns.State.level or 1
-    local ok = f.req <= level
-    if ok and f.class == 2 then
-        local known = proficient("w", f.sub)
-        if known == nil then known = (WEAPONS[cls] or {})[f.sub] or false end
-        ok = known
-        -- A hunter's shots need a bow, gun or crossbow.
-        if cls == "HUNTER" and f.sub == 16 then ok = false end
-    elseif ok and f.class == 4 then
-        if f.sub == 6 then
-            ok = SHIELDS[cls] or false
-        elseif f.loc ~= "INVTYPE_CLOAK" and f.sub and f.sub >= 2 and f.sub <= 4 then
-            local known = proficient("a", f.sub)
-            if known == nil then known = f.sub <= (ARMOR[cls] and ARMOR[cls](level) or 1) end
-            ok = known
-        end
-    end
+    local ok = f.req <= (ns.State.level or 1) and G.CouldWear(f.class, f.sub, f.loc)
     if ok then
         local red = redLine(f.link)
         if red == nil then red = C_Item and ask(C_Item.IsUsableItem, f.link) == false end
@@ -334,6 +318,30 @@ local function wearable(f)
     return wearCache[f.link]
 end
 
+-- Is this kind of weapon or armor for your class at your level? Needs no item loaded.
+function G.CouldWear(kind, sub, loc)
+    local cls, level, ok = class(), ns.State.level or 1, true
+    local f = { class = kind, sub = sub, loc = loc }
+    if loc and not SLOT_FOR[loc] then return false end
+    if f.class == 2 then
+        if f.sub == 20 or f.sub == 14 then return false end -- fishing poles and tools
+        local known = proficient("w", f.sub)
+        if known == nil then known = (WEAPONS[cls] or {})[f.sub] or false end
+        ok = known
+        -- A hunter's shots need a bow, gun or crossbow.
+        if cls == "HUNTER" and f.sub == 16 then ok = false end
+    elseif f.class == 4 then
+        if f.sub == 6 then
+            ok = SHIELDS[cls] or false
+        elseif f.loc ~= "INVTYPE_CLOAK" and f.sub and f.sub >= 2 and f.sub <= 4 then
+            local known = proficient("a", f.sub)
+            if known == nil then known = f.sub <= (ARMOR[cls] and ARMOR[cls](level) or 1) end
+            ok = known
+        end
+    end
+    return ok and true or false
+end
+
 -- What you have ------------------------------------------------------------------------
 
 local function wornLink(slot) return GetInventoryItemLink and GetInventoryItemLink("player", slot) or nil end
@@ -341,6 +349,16 @@ local function wornLink(slot) return GetInventoryItemLink and GetInventoryItemLi
 local function ilvl(link)
     if not link then return 0 end
     return ask(C_Item and C_Item.GetDetailedItemLevelInfo, link) or select(4, GetItemInfo(link)) or 0
+end
+
+-- The lowest item level you wear in the slots an item of this kind goes in.
+function G.LowestWorn(loc)
+    local low
+    for _, slot in ipairs(loc and SLOT_FOR[loc] or {}) do
+        local v = ilvl(wornLink(slot))
+        if not low or v < low then low = v end
+    end
+    return low or 0
 end
 
 -- Gear in your bags: { facts + bag, slot, bound }.

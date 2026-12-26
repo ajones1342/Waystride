@@ -109,7 +109,7 @@ function F.Prefilter(id, idx, level, allowGrey)
     if idx.factions and not idx.factions[S.faction] then return false, "faction" end
     if idx.minLevel and idx.minLevel > level then return false, "too low" end
     if idx.maxLevel and level > idx.maxLevel then return false, "too high" end
-    if not allowGrey and idx.level and S.IsTrivial(idx.level, level) then return false, "grey" end
+    if not allowGrey and idx.level and S.IsTrivial(idx.level, level) and not (ns.GearFinder and ns.GearFinder.IsGoal(id)) then return false, "grey" end
     return true
 end
 
