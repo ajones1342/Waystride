@@ -15,6 +15,7 @@ ns.loaded = {}
 -- Key binding labels (Key Bindings > AddOns).
 BINDING_HEADER_WAYSTRIDE = "Waystride"
 _G["BINDING_NAME_CLICK WaystrideItemButton:LeftButton"] = "Use quest item for current step"
+_G["BINDING_NAME_CLICK WaystrideTargetButton:LeftButton"] = "Target for current step"
 BINDING_NAME_WAYSTRIDE_TOGGLE = "Show or hide the step list"
 BINDING_NAME_WAYSTRIDE_PAUSE = "Pause or resume the guidance"
 function WaystrideToggle() if ns.UI then ns.UI.Toggle() end end
@@ -116,6 +117,12 @@ ns.defaults = {
         vendorStops = true,
         sellWhenFull = true,      -- bags full: the closest merchant goes to the front of the route
         minFreeSlots = 3,
+        flightPathMinutes = 2,    -- learn flight paths that cost at most this many extra minutes (0: off)
+        targetButton = true,      -- a button (and key) that targets the current step's mob or NPC
+        targetMark = false,       -- it also puts a skull on the mob
+        soundStep = true,         -- sound cues: step done, dangerous quest next, bags full
+        soundDanger = true,
+        soundBags = true,
         sessionMinutes = 0,       -- 0 = no session budget
         gatherHints = true,
         mapPins = true,

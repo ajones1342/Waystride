@@ -3,6 +3,8 @@
 --   with training first on, whenever training is due and at any distance.
 --   Vendor and repair: when bags are nearly full or gear is nearly broken.
 --   Sell: when bags are full, the closest merchant goes to the front of the route.
+--   Flight path: a flight master you do not know yet, when the route passes close by
+--   (added by the planner once the order is final, P.AddFlights).
 --   End of session: with a time budget set, the route ends at an innkeeper so you
 --   log out rested.
 -- These are inserted where they cost the least time.
@@ -104,6 +106,7 @@ end
 -- Special steps use negative quest IDs so the planner keeps them apart.
 Sv.TRAIN, Sv.VENDOR, Sv.REST = -1, -2, -3
 Sv.SELL = -7
+Sv.FLIGHT = -8
 
 -- Sell when full -----------------------------------------------------------------------
 -- Starts when the last bag slot fills and ends at a merchant, or once more slots are
@@ -139,6 +142,7 @@ end
 local function setSelling(on)
     if Sv.selling == on then return end
     Sv.selling = on
+    if on then ns.Fire("WS_BAGS_FULL") end
     local plan = ns.Planner.plan
     if plan and ns.Planner.PlaceSell(plan) then ns.Fire("WS_PLAN_UPDATED", plan) end
 end
@@ -160,6 +164,120 @@ function Sv.SellDone()
 end
 
 ns.On("BAG_UPDATE_DELAYED", function() if ns.profile then Sv.CheckBags() end end)
+
+-- Flight paths ---------------------------------------------------------------------------
+-- WaystrideCharDB.taxi has the flight masters seen on a flight map, and flightNpcs the
+-- ones you talked to or skipped, by NPC.
+local DRUID_ONLY = { [11798] = true, [11800] = true } -- Moonglade's flights to the capitals
+local SAME_PLACE = 150 -- yards between an NPC and its spot on the flight map
+
+function Sv.KnowsFlight(npc, point)
+    if ns.char.flightNpcs and ns.char.flightNpcs[npc] then return true end
+    for _, t in pairs(ns.char.taxi or {}) do
+        if point and t.c == point.c and Geo.Distance(t, point) <= SAME_PLACE then return true end
+    end
+    return false
+end
+
+local function noteFlight(npc)
+    ns.char.flightNpcs = ns.char.flightNpcs or {}
+    ns.char.flightNpcs[npc] = true
+end
+
+-- Every flight master for your faction: { npc, point }. Built once.
+local flightMasters
+local function allFlightMasters()
+    if flightMasters and flightMasters.faction == ns.State.faction then return flightMasters end
+    local NI, flag = ns.NpcIndex, ns.LibQuestieDB.Enum.npcFlags.FLIGHT_MASTER
+    if not NI.ready or not flag then return {} end
+    flightMasters = { faction = ns.State.faction }
+    for area, z in pairs(NI.byZone) do
+        for _, id in ipairs(z.service) do
+            local rec = NI.info[id]
+            if NI.HasFlag(rec.flags, flag) and NI.FriendlyTo(rec.friendly, ns.State.faction)
+                and (not DRUID_ONLY[id] or ns.State.classFile == "DRUID") then
+                local p = NI.Points(id, area, 2)[1]
+                if p then flightMasters[#flightMasters + 1] = { npc = id, point = p } end
+            end
+        end
+    end
+    table.sort(flightMasters, function(a, b) return a.npc < b.npc end)
+    return flightMasters
+end
+
+-- The least extra seconds a stop could cost on this route, going in straight lines.
+local function leastDetour(route, from, p, speed)
+    local best, prev = math.huge, from
+    for i = 1, #route + 1 do
+        local st = route[i]
+        if not st or (st.point and not st.anywhere) then
+            local nxt = st and st.point
+            if prev and prev.c == p.c and (not nxt or nxt.c == p.c) then
+                local d = Geo.Distance(prev, p)
+                if nxt then d = d + Geo.Distance(p, nxt) - Geo.Distance(prev, nxt) end
+                best = math.min(best, d / speed)
+            end
+            if nxt then prev = nxt end
+        end
+    end
+    return best
+end
+
+-- Unknown flight masters the route passes, cheapest first. Only a few: each costs a
+-- real travel time search.
+function Sv.FlightStops(route, from, level, limit)
+    local near, speed = {}, Geo.GroundSpeed(level)
+    for _, m in ipairs(allFlightMasters()) do
+        if not Sv.KnowsFlight(m.npc, m.point) and ns.Danger.ZoneWalkFactor(Geo.UiMapForArea(m.point.area), level) == 1 then
+            local d = leastDetour(route, from, m.point, speed)
+            if d <= limit then near[#near + 1] = { npc = m.npc, point = m.point, d = d } end
+        end
+    end
+    table.sort(near, function(a, b) if a.d ~= b.d then return a.d < b.d end return a.npc < b.npc end)
+    local out = {}
+    for i = 1, math.min(#near, 3) do
+        local m = near[i]
+        local p, name = Geo.Copy(m.point), ns.Data.NpcName(m.npc)
+        p.name, p.npc, p.who = name, m.npc, "npc"
+        out[i] = { quest = Sv.FLIGHT, kind = "flightpath", point = p, npc = m.npc, work = 10,
+                   title = "New flight path", action = "Talk to " .. tostring(name) .. " to learn it" }
+    end
+    return out
+end
+
+-- The flight master you are talking to, or else the one you stand next to.
+local function flightMasterHere()
+    local guid = UnitGUID and UnitGUID("npc")
+    local id = ns.Util.Usable(guid) and guid and tonumber((select(6, strsplit("-", guid))))
+    if id then return id end
+    local me, best, bestD = Geo.PlayerPoint(), nil, 40
+    for _, m in ipairs(me and allFlightMasters() or {}) do
+        local d = m.point.c == me.c and Geo.Distance(me, m.point) or math.huge
+        if d < bestD then best, bestD = m.npc, d end
+    end
+    return best
+end
+
+local function learnedFlight()
+    local id = flightMasterHere()
+    if not id then return end
+    noteFlight(id)
+    ns.Fire("WS_PROGRESS")
+end
+ns.On("TAXIMAP_OPENED", learnedFlight)
+-- The first talk can teach the path without opening the map.
+ns.On("UI_INFO_MESSAGE", function(_, text)
+    if ERR_NEWTAXIPATH and ns.Util.Usable(text) and text == ERR_NEWTAXIPATH then learnedFlight() end
+end)
+
+-- Right-click on the card: leave this flight master out.
+function Sv.SkipFlight(npc)
+    noteFlight(npc)
+    ns.char.flightNpcs[npc] = "skipped"
+end
+function Sv.UnskipFlights()
+    for id, v in pairs(ns.char.flightNpcs or {}) do if v == "skipped" then ns.char.flightNpcs[id] = nil end end
+end
 
 -- Add service stops to a finished route. insert(route, stops) is the planner's
 -- cheapest-insertion function and returns the new route and the seconds it added.

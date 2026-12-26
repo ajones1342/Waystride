@@ -63,7 +63,7 @@ local function setNumber(key, v, lo, hi)
 end
 
 local MODULES = { "Core", "Util", "Geo", "State", "Harvester", "Data", "NpcIndex", "Filter", "Score", "Danger", "Group",
-    "Gear", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Gather", "Completionist", "Main", "Planner", "Travel", "SPF", "Navigation", "UI", "GearPanel", "AutoQuest", "ItemButton",
+    "Gear", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Gather", "Completionist", "Main", "Planner", "Travel", "SPF", "Navigation", "UI", "GearPanel", "AutoQuest", "ItemButton", "TargetButton", "Sounds",
     "MapPins", "Panels", "Share", "Settings", "Commands" }
 
 local function status()
@@ -627,6 +627,7 @@ function ns.HandleCommand(msg)
         if arg == "all" then
             wipe(ns.char.skipped)
             ns.Completionist.UnskipAreas()
+            ns.Services.UnskipFlights()
         elseif tonumber(arg) then ns.char.skipped[tonumber(arg)] = nil end
         ns.Fire("WS_REPLAN", "unskip")
     elseif cmd == "why" then

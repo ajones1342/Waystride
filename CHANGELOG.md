@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Target button beside the step list, with a key binding: targets the current step's mob or quest giver, also in combat. It can mark the mob with a skull (off by default).
+- New flight paths: a stop at a flight master you do not know when the route passes within 2 minutes of one. Change the limit in settings, 0 turns it off.
+- Sound cues for a finished objective, a dangerous quest coming up and full bags, each with its own switch.
 - Gear ratings: items are rated by what their stats are worth to your class and spec while leveling. Item tooltips show the rating and how it compares with what you wear. The spec comes from your talents, or pick it yourself. Weapons are weighed as a pair, so a two-hander has to beat both hands.
 - Gear window: every slot with its rating, the best upgrade in your bags and an Equip button, plus the spec, auto-equip and your total rating. Hover an icon to see which stats make up the rating. Open it from the step list's menu, or with `/ws gear`. A green number on the menu button counts the upgrades you carry.
 - Simpler bar on the step list: the route mode, the route's time, pause and one menu button. Click the mode to change it. Replan, turn-in run, gear, info, hide upcoming steps and settings are in the menu; right-click it for settings. XP per hour moved to the XP bar's tooltip. Long text is cut off instead of running under the buttons.

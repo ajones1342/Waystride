@@ -250,6 +250,8 @@ stepper("Plan ahead", "horizonMinutes", 10, 180, 5, "How many minutes of questin
 checkbox("Auto-select flight paths", function() return P().autoFlight end,
     function(v) P().autoFlight = v end,
     "When you open a flight map, take the flight that gets you to the next step fastest. Hold Shift while talking to the flight master to choose yourself.")
+stepper("Learn flight paths within", "flightPathMinutes", 0, 10, 1,
+    "Stop at a flight master you do not know yet when it adds at most this much time to the route. 0 turns it off. Right-click the card to leave one out.", " min")
 checkbox("Warn when a recommended addon is missing", function() return P().addonWarnings end,
     function(v) P().addonWarnings = v end,
     "At login, say when Shortest Path Forever or Legacy Forever is not installed or turned off. /ws addons ignore <name> leaves out one.")
@@ -293,6 +295,25 @@ cycler("Ask about dangerous quests", { "class", "all", "off" }, { "Class quests"
 checkbox("Prefer class quests", function() return P().classQuestBonus > 1 end,
     function(v) P().classQuestBonus = v and 2.0 or 1.0; changed() end,
     "Rank class quests (pet taming, druid forms, totems) higher than their XP alone would.")
+
+section("Target button")
+checkbox("Show the target button", function() return P().targetButton end,
+    function(v) P().targetButton = v; ns.TargetButton.Update() end,
+    "A button beside the step list that targets the current step's mob or quest giver when one is near. Bind a key to it under Key Bindings > AddOns > Waystride. During a fight it keeps the names from before the fight.")
+checkbox("Mark the mob with a skull", function() return P().targetMark end,
+    function(v) P().targetMark = v; ns.TargetButton.Update() end,
+    "The target button also puts a skull on the mob. Others in your group see it.", 1)
+
+section("Sounds")
+checkbox("Step done", function() return P().soundStep end,
+    function(v) P().soundStep = v; if v then ns.Sounds.Play("step", true) end end,
+    "When an objective, a grind or an area to explore is finished. Turning it on plays the sound.", 1)
+checkbox("Dangerous quest", function() return P().soundDanger end,
+    function(v) P().soundDanger = v; if v then ns.Sounds.Play("danger", true) end end,
+    "When a quest with High or Deadly danger becomes the current step.", 2)
+checkbox("Bags full", function() return P().soundBags end,
+    function(v) P().soundBags = v; if v then ns.Sounds.Play("bags", true) end end,
+    "When the sell card comes up because your last bag slot filled.")
 
 section("Normal mode")
 stepper("Quests up to levels above you", "maxAboveLevel", 0, 5, 1, "How far above your level a quest may be.")
@@ -425,6 +446,7 @@ end, "Build a fresh route. Normally the route keeps its order and only adds or d
 button("Unskip all", 156, function()
     wipe(ns.char.skipped)
     ns.Completionist.UnskipAreas()
+    ns.Services.UnskipFlights()
     ns.Print("Skipped quests restored.")
     changed()
 end, "Bring back every quest you skipped with right-click.")

@@ -255,7 +255,7 @@ local function buildObjectives(id, start)
             p = Geo.SpawnCenter(LQ.Npc.spawns(npcId), start and start.area)
             if p then break end
         end
-        out[#out + 1] = { kind = "kill", id = o[2], text = o[3] or LQ.Npc.name(o[2]), need = nextCount("kill"), point = p }
+        out[#out + 1] = { kind = "kill", id = o[2], npcs = o[1], text = o[3] or LQ.Npc.name(o[2]), need = nextCount("kill"), point = p }
     end
     local trigger = readQuest(id, "triggerEnd")
     if trigger and trigger[2] then

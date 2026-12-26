@@ -911,6 +911,7 @@ function P.Build(opts)
         setEtas(plan.steps, from, level)
     end
     plan.questSteps = questSteps
+    P.AddFlights(plan, from, level)
     P.AddPet(plan, start)
     if questSteps == 0 or mainShort then
         -- Nothing doable now, or in main quests mode too little to do. Find the next level where something opens up, and
@@ -928,7 +929,7 @@ function P.Build(opts)
         if spot then
             local untilLevel = plan.unlockLevel or (level + 1)
             plan.grind = spot
-            plan.steps[#plan.steps + 1] = { quest = -5, kind = "grind", point = spot.point, work = 0, untilLevel = untilLevel,
+            plan.steps[#plan.steps + 1] = { quest = -5, kind = "grind", point = spot.point, mob = spot.name, work = 0, untilLevel = untilLevel,
                 title = "Grind to level " .. untilLevel,
                 action = string.format("Kill %s (level %d-%d)", tostring(spot.name), spot.min or 0, spot.max or 0),
                 why = plan.tooFar and string.format("Hardcore: the %d quest%s you could do now %s more than %d zones away; grinding here is safer than the trip.",
@@ -937,6 +938,37 @@ function P.Build(opts)
         end
     end
     return plan
+end
+
+-- Flight masters you do not know, where the finished route passes them. Last, because
+-- any later change of order could leave one far off the way. Running quest timers and
+-- training first keep their place at the front.
+function P.AddFlights(plan, from, level)
+    local steps = plan.steps
+    local limit = (ns.profile.flightPathMinutes or 0) * 60
+    -- With nothing else to do, a flight master alone is no reason to travel.
+    if limit <= 0 or (plan.questSteps or 0) == 0 then return end
+    local ok, stops = U.Try(ns.Services.FlightStops, steps, from, level, limit)
+    if not ok then ns.ReportError("flight path stops", stops) return end
+    local first, taken = P.AfterTimers(steps), 0
+    if steps[first] and ns.Services.LeadsRoute(steps[first]) then first = first + 1 end
+    for _, stop in ipairs(stops) do
+        local at, cost
+        for pos = first, #steps + 1 do
+            local d = insertDelta(steps, pos, stop, from, level)
+            if not cost or d < cost then at, cost = pos, d end
+        end
+        if at and cost - stop.work <= limit then
+            table.insert(steps, at, stop)
+            taken = taken + 1
+            if taken == 2 then break end
+        end
+        U.Yield()
+    end
+    if taken > 0 then
+        plan.seconds = routeTime(steps, from, level)
+        setEtas(steps, from, level)
+    end
 end
 
 -- A hunter pet that fell behind: its grind step goes near the front of the route.
@@ -1052,6 +1084,7 @@ local function stepDone(step)
     end
     if step.kind == "vendor" or step.kind == "shop" then return ns.Services.visitedMerchant end
     if step.kind == "sell" then return not ns.Services.selling end
+    if step.kind == "flightpath" then return ns.Services.KnowsFlight(step.npc, step.point) end
     if step.kind == "rest" then return false end
     if step.kind == "explore" then
         if ns.Explore.IsExplored(step.map, step.key) then return true end
@@ -1280,7 +1313,7 @@ function P.Advance()
     end
     while plan.steps[1] and stepDone(plan.steps[1]) do
         learnAccuracy(plan.steps[1])
-        table.remove(plan.steps, 1)
+        ns.Fire("WS_STEP_DONE", table.remove(plan.steps, 1))
         moved = true
     end
     if plan.steps[1] and not plan.steps[1].headSince then plan.steps[1].headSince = GetTime() end
@@ -1560,6 +1593,7 @@ function P.BuildCompletionist(opts)
     tidy(plan.steps, from, level)
     plan.seconds = routeTime(plan.steps, from, level)
     setEtas(plan.steps, from, level)
+    P.AddFlights(plan, from, level)
     P.AddPet(plan, start)
 
     if plan.questSteps == 0 and level < (S.maxLevel or 60) then
@@ -1572,7 +1606,7 @@ function P.BuildCompletionist(opts)
         if not okSpot then ns.ReportError("grind spot", spot) spot = nil end
         if spot then
             plan.grind = spot
-            plan.steps[#plan.steps + 1] = { quest = -5, kind = "grind", point = spot.point, work = 0, untilLevel = untilLevel,
+            plan.steps[#plan.steps + 1] = { quest = -5, kind = "grind", point = spot.point, mob = spot.name, work = 0, untilLevel = untilLevel,
                 title = "Grind to level " .. untilLevel,
                 action = string.format("Kill %s (level %d-%d)", tostring(spot.name), spot.min or 0, spot.max or 0),
                 why = noRoom and "Completionist: your quest log is full of quests that have to wait. Drop one to make room for quests you can do now."

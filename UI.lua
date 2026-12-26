@@ -26,6 +26,7 @@ local KIND_LABEL = {
     legacy = { "LEGACY", 0.4, 0.8, 1.0 },
     explore = { "EXPLORE", 0.4, 0.8, 1.0 },
     shop = { "RESTOCK", 0.9, 0.9, 0.9 },
+    flightpath = { "FLIGHT PATH", 0.5, 0.85, 1.0 },
 }
 
 -- Icon for a step: the yellow ! and ? for accept and turn in, and a hint of the
@@ -46,6 +47,7 @@ local SPECIAL_ICONS = {
     legacy = "Interface\\Icons\\INV_Misc_Map02",
     explore = "Interface\\Icons\\INV_Misc_Spyglass_02",
     shop = "Interface\\Icons\\INV_Misc_Bag_10",
+    flightpath = "Interface\\Icons\\Ability_Hunter_EagleEye",
 }
 local function stepIcon(step)
     if SPECIAL_ICONS[step.kind] then return SPECIAL_ICONS[step.kind] end
@@ -980,6 +982,17 @@ function UI.Skip(questId)
     if questId == ns.Services.SELL then
         ns.Print("Leaving the merchant for now. The card comes back the next time your bags fill up.")
         ns.Services.SellDone()
+        return
+    end
+    if questId == ns.Services.FLIGHT then
+        for _, st in ipairs(ns.Planner.plan and ns.Planner.plan.steps or {}) do
+            if st.kind == "flightpath" then
+                ns.Services.SkipFlight(st.npc)
+                ns.Print("Leaving out the flight path at " .. tostring(st.point.name) .. ". /ws unskip all brings it back.")
+                ns.Fire("WS_REPLAN", "skip")
+                return
+            end
+        end
         return
     end
     -- Completionist mode: a map area you cannot reach can be left out.

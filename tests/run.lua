@@ -142,6 +142,8 @@ local npcs = {
     [314] = { name = "Miao'zan", subName = "Journeyman Alchemist", friendlyToFaction = "H", npcFlags = 16, zoneID = 14, spawns = { [14] = { { 56, 44 } } }, rank = 0, maxLevel = 30 },
     [305] = { name = "Warsong Recruiter", friendlyToFaction = "H", zoneID = 3277, spawns = { [3277] = { { 50, 50 } } }, rank = 0, maxLevel = 30 },
     [300] = { name = "Grumbo", spawns = { [14] = { { 51, 53 } } }, rank = 0, maxLevel = 30, minLevel = 30, friendlyToFaction = "AH", npcFlags = 4 + 16384, zoneID = 14 },
+    [397] = { name = "Burok", subName = "Wind Rider Master", spawns = { [14] = { { 52.2, 43 } } }, rank = 0, maxLevel = 30, minLevel = 30, friendlyToFaction = "H", npcFlags = 8, zoneID = 14 },
+    [398] = { name = "Gryph", subName = "Gryphon Master", spawns = { [14] = { { 52.1, 43 } } }, rank = 0, maxLevel = 30, minLevel = 30, friendlyToFaction = "A", npcFlags = 8, zoneID = 14 },
     [301] = { name = "Innkeeper Grosk", spawns = { [14] = { { 52, 41 } } }, rank = 0, maxLevel = 30, minLevel = 30, friendlyToFaction = "H", npcFlags = 128, zoneID = 14 },
     [302] = { name = "Dustwind Harpy", spawns = { [14] = { { 60, 60 }, { 61, 60 }, { 60, 61 }, { 62, 61 }, { 61, 62 }, { 63, 60 }, { 62, 63 } } },
               rank = 0, minLevel = 8, maxLevel = 9, zoneID = 14 },
@@ -207,7 +209,7 @@ function GetLibQuestieDB() return Lib end
 
 -- Load the addon ------------------------------------------------------------------
 local ns = {}
-local files = { "Core", "Util", "Geo", "Data/TravelData", "Data/Holidays", "Data/Explore", "State", "Harvester", "Data", "NpcIndex", "Holiday", "Filter", "Score", "Danger", "Defer", "Group", "Gear", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Gather", "OnTheWay", "Pet", "Cleanup", "Explore", "Focus", "Completionist", "MainQuests", "Planner", "Travel", "SPF", "Navigation", "UI", "KillsPanel", "GearPanel", "AutoQuest", "Offered", "ItemButton", "MapPins", "Panels", "Share", "Addons", "Settings", "Commands" }
+local files = { "Core", "Util", "Geo", "Data/TravelData", "Data/Holidays", "Data/Explore", "State", "Harvester", "Data", "NpcIndex", "Holiday", "Filter", "Score", "Danger", "Defer", "Group", "Gear", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Gather", "OnTheWay", "Pet", "Cleanup", "Explore", "Focus", "Completionist", "MainQuests", "Planner", "Travel", "SPF", "Navigation", "UI", "KillsPanel", "GearPanel", "AutoQuest", "Offered", "ItemButton", "TargetButton", "Sounds", "MapPins", "Panels", "Share", "Addons", "Settings", "Commands" }
 for _, f in ipairs(files) do
     local chunk = assert(loadfile(f .. ".lua"))
     chunk("Waystride", ns)
@@ -2753,6 +2755,80 @@ end
     ns.State.classFile, ns.State.level, ns.profile.autoEquip, ns.char.gearSpec, ns.profile.rewardChoice = keep.classFile, keep.level, keep.equip, keep.spec, keep.reward
     ns.char.gearLeave, ns.char.questGear = nil, nil
     G.Forget(true)
+end)()
+
+;(function() -- flight path stops, sound cues, target button
+    local Sv, P, TB = ns.Services, ns.Planner, ns.TargetButton
+    local function stops() local n, s = 0, nil for _, st in ipairs(P.plan.steps) do if st.kind == "flightpath" then n, s = n + 1, st end end return n, s end
+    local oldTaxi, oldPlan = ns.char.taxi, P.plan
+    ns.char.taxi, ns.char.flightNpcs = nil, nil
+    ns.profile.flightPathMinutes = 10
+    refresh(); P.Replan(true)
+    local n, st = stops()
+    check(n == 1 and st.npc == 397, "flight: the unknown flight master of your faction is a stop, once: " .. n)
+    check(st and P.Describe(st):find("Burok", 1, true) and pcall(ns.UI.Refresh), "flight: the card names it")
+    ns.profile.flightPathMinutes = 0; P.Replan(true)
+    check(stops() == 0, "flight: 0 minutes turns it off")
+    ns.profile.flightPathMinutes = 10
+    ns.char.taxi = { [9] = ns.Geo.FromUiMap(1411, 52.2, 43) }; P.Replan(true)
+    check(stops() == 0, "flight: known from the flight map, no stop")
+    ns.char.taxi = nil; P.Replan(true)
+    ns.UI.Skip(Sv.FLIGHT)
+    P.Replan(true); check(stops() == 0, "flight: right-click leaves it out")
+    Sv.UnskipFlights(); P.Replan(true); check(stops() == 1, "flight: unskip brings it back")
+    local _, step = stops()
+    P.plan = { steps = { step }, quests = {}, seconds = 0, xp = 0 }
+    ERR_NEWTAXIPATH = "New flight path discovered!"
+    local guid = UnitGUID
+    UnitGUID = function() return "Creature-0-1-1-1-397-0" end
+    ns.Fire("UI_INFO_MESSAGE", 1, "Something else"); check(#P.plan.steps == 1, "flight: other messages do nothing")
+    ns.Fire("UI_INFO_MESSAGE", 1, ERR_NEWTAXIPATH)
+    check(#P.plan.steps == 0 and Sv.KnowsFlight(397, step.point), "flight: learning the path finishes the stop")
+    UnitGUID = guid
+
+    -- Sounds
+    local played, paused, clock, oldTime = {}, ns.IsPaused, GetTime(), GetTime
+    PlaySound = function(id) played[#played + 1] = id end
+    GetTime = function() clock = clock + 5 return clock end
+    ns.Fire("WS_STEP_DONE", { kind = "objective" }); check(#played == 1, "sound: an objective done")
+    ns.Fire("WS_STEP_DONE", { kind = "turnin" }); check(#played == 1, "sound: none for a turn-in")
+    ns.IsPaused = function() return true end; ns.Fire("WS_STEP_DONE", { kind = "objective" }); check(#played == 1, "sound: none while paused")
+    ns.IsPaused = paused
+    ns.profile.soundBags = false; ns.Fire("WS_BAGS_FULL"); check(#played == 1, "sound: bags switched off")
+    ns.profile.soundBags = true; ns.Fire("WS_BAGS_FULL"); check(#played == 2, "sound: bags full")
+    local qid; for id in pairs(ns.Data.index) do local r = ns.Data.Get(id) if r and r.objectives[1] then qid = id break end end
+    local score = ns.Danger.Score
+    ns.Danger.Score = function() return 50 end
+    P.plan = { steps = { { quest = qid, kind = "pickup", point = ns.Geo.PlayerPoint() } }, quests = {}, seconds = 0, xp = 0 }
+    ns.Fire("WS_PLAN_UPDATED", P.plan); ns.Fire("WS_PLAN_UPDATED", P.plan)
+    check(#played == 3, "sound: a dangerous quest warns once: " .. #played)
+    ns.Danger.Score, GetTime, PlaySound = score, oldTime, nil
+
+    -- Target button
+    local m = TB.Macro({ "Mottled Boar", "Dire Mottled Boar" }, true)
+    check(m == "/cleartarget [nocombat][dead]\n/targetexact Mottled Boar\n/cleartarget [dead]\n/targetexact [noexists] Dire Mottled Boar\n/cleartarget [dead]", "target: macro text: " .. m)
+    ns.profile.targetMark = true
+    check(TB.Macro({ "Boar" }, true):find("/targetmarker [harm,nodead] !8", 1, true) and not TB.Macro({ "Grosk" }, false):find("marker", 1, true), "target: skull for mobs only")
+    local long = {}; for i = 1, 5 do long[i] = ("x"):rep(60) .. i end
+    m = TB.Macro(long, true)
+    check(#m <= 250 and m:find("!8", 1, true), "target: stays within the game's limit: " .. #m)
+    ns.profile.targetMark = false
+    local names, mobs = TB.Names({ kind = "turnin", quest = qid, point = { who = "npc", name = "Grosk" } })
+    check(names[1] == "Grosk" and not mobs, "target: the quest giver")
+    check(#TB.Names({ kind = "turnin", quest = qid, point = { who = "object", name = "Crate" } }) == 0, "target: not an object")
+    names, mobs = TB.Names({ kind = "grind", quest = -5, mob = "Evil\n/say Boar" })
+    check(#names == 1 and not names[1]:find("\n", 1, true) and mobs, "target: a name cannot add a macro line")
+    local get = ns.Data.Get
+    ns.Data.Get = function(id) if id == -99 then return { objectives = { { kind = "kill", id = 300, npcs = { 300, 301 } } } } end return get(id) end
+    names = TB.Names({ kind = "objective", quest = -99, index = 1 })
+    check(names[1] == "Grumbo" and names[2] == "Innkeeper Grosk", "target: every mob that counts for the kill")
+    ns.Data.Get = get
+    local combat, attr = InCombatLockdown, WaystrideTargetButton and WaystrideTargetButton.SetAttribute
+    InCombatLockdown = function() return true end
+    check(pcall(TB.Update), "target: an update in combat waits"); InCombatLockdown = combat
+    check(pcall(ns.Fire, "PLAYER_REGEN_ENABLED"), "target: and runs after")
+    ns.char.taxi, ns.char.flightNpcs, P.plan = oldTaxi, nil, oldPlan
+    ns.profile.flightPathMinutes = 2
 end)()
 
 print(string.format("\n%d passed, %d failed", passes, failures))

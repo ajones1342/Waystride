@@ -56,6 +56,8 @@ GearPanel.lua
 AutoQuest.lua
 Offered.lua
 ItemButton.lua
+TargetButton.lua
+Sounds.lua
 MapPins.lua
 Panels.lua
 Share.lua

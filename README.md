@@ -313,6 +313,18 @@ Auto-equip is off by default. "Quest rewards" puts on better gear that quests ga
 
 Turn-in run in the step list's menu (or `/ws turnin`) plans the fastest trip to hand in every completed quest in your log, using flights, rides and your Hearthstone. It ends by itself when everything is handed in. Pick it again to stop early.
 
+## Target button
+
+A second button beside the step list targets what the current step is about: the quest giver, the mobs to kill, or the mobs that drop the item. It works in combat; bind a key to it under Key Bindings > AddOns > Waystride. During a fight it keeps the names it had when the fight started, and only drops a living target for one of those. Turn on "Mark the mob with a skull" in settings to have it set a raid marker too.
+
+## New flight paths
+
+When the route passes a flight master you do not know, a stop is added to learn the path, as long as it costs at most 2 extra minutes ("Learn flight paths within" in settings, 0 turns it off). Flight paths you learned before installing Waystride count as unknown until you open a flight map on that continent once. Right-click the card to leave one out.
+
+## Sounds
+
+Short sounds tell you when an objective is done, when a quest with High or Deadly danger comes up, and when your bags are full. Each has its own switch in settings.
+
 ## Quest item button
 
 When the current step's quest has a usable item, a button for it appears beside the step list. It works in combat. Bind a key to it under Key Bindings > AddOns > Waystride. Because of the game's combat rules, the button only moves or changes outside combat.

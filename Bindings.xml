@@ -1,6 +1,8 @@
 <Bindings>
 	<Binding name="CLICK WaystrideItemButton:LeftButton" header="WAYSTRIDE" category="ADDONS">
 	</Binding>
+	<Binding name="CLICK WaystrideTargetButton:LeftButton" category="ADDONS">
+	</Binding>
 	<Binding name="WAYSTRIDE_TOGGLE" category="ADDONS">
 		if WaystrideToggle then WaystrideToggle() end
 	</Binding>
