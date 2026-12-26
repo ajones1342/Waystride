@@ -147,6 +147,11 @@ function UI.OpenMenu(owner)
         root:CreateButton(ns.Planner.turnIn and "|cff66dd66Stop the turn-in run|r" or "Turn-in run (hand in every completed quest)", function()
             if ns.Planner.turnIn then ns.Planner.StopTurnIn() else ns.Planner.StartTurnIn() end
         end)
+        if ns.Group.Size() > 1 then
+            root:CreateButton(ns.Party.Leading() and "|cff66dd66Stop leading the party's route|r" or ns.Party.Following() and "|cff66dd66Stop following " .. ns.Party.Short(ns.Party.Following()) .. "|r"
+                or "Lead the party's route", function() if not ns.Party.Stop() then ns.Party.Lead() end end)
+            root:CreateButton("Party (progress and shared route)", function() ns.Panels.Show("group") end)
+        end
         root:CreateDivider()
         local n = UI.gearUpgrades or 0
         root:CreateButton(n > 0 and string.format("Gear  |cff4dff66(%d upgrade%s)|r", n, n == 1 and "" or "s") or "Gear", function() ns.GearPanel.Toggle() end)
@@ -679,6 +684,8 @@ function UI.InfoLine(step)
     local rec = step.quest and step.quest > 0 and ns.Data.Get(step.quest)
     local mainLine = rec and ns.Main and ns.Main.CardLine(rec.id)
     if mainLine then parts[#parts + 1] = mainLine end
+    local partyLine = ns.Party.CardLine(step)
+    if partyLine then parts[#parts + 1] = partyLine end
     if rec and step.kind ~= "turnin" then
         local lo, hi
         for _, o in ipairs(rec.objectives or {}) do
@@ -825,6 +832,11 @@ function UI.HeaderText()
     end
     if ns.IsPaused() then add("ffd040", "Paused") end
     if ns.GetMode() == "hardcore" then add("ff5050", "Hardcore") end
+    if ns.Party.Following() and ns.Party.Route() then
+        add("4dff66", "Following " .. ns.Party.Short(ns.Party.Following()))
+        return table.concat(parts, "  ")
+    end
+    if ns.Party.Leading() then add("4dff66", "Leading") end
     local fixed = #parts
     if ns.Planner.turnIn then add("4dff66", "Turn-in run") end
     if ns.Cleanup and ns.Cleanup.Area() then

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Party sync: party members who also have Waystride see each other's quest progress on the step card and in the Info window's Group tab. On by default, "Share with your party" in settings turns it off. Nothing leaves your party, and nothing is sent in raids.
+- Shared route: one player leads (menu, Group tab or `/ws party lead`), the others are asked whether to follow. Followers do the leader's quests in the leader's order, plus the steps only they still need. Quests a follower cannot do stay out of their route, and the leader's planner favors quests everyone can do.
 - Pace window (`/ws pace` or the menu): measured XP per hour, time per level, time left to the level cap, and what you earned in each route mode. "Compare routes" shows what leveling and main quests mode would each give from here.
 - Hearthstone advice: a stop to set your Hearthstone at an inn on the way when that saves at least 5 minutes later. Change the limit in settings, 0 turns it off.
 - Quest log cleanup (`/ws questlog` or the menu): lists failed, grey and stuck quests with a Drop button each. Nothing is dropped without your click and a yes.

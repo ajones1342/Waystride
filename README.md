@@ -269,7 +269,7 @@ A chain is ranked on the XP of every quest in it against the time all of them ta
 - A session length (`/ws session <minutes>`) plans exactly that long, with everything handed in, and ends at an innkeeper so you log out rested.
 - Quests in your log whose reward is a gear upgrade (rated for your spec, see Gear) rank higher and say "Gear upgrade".
 - With Herbalism or Mining, the step card lists nodes near the next steps ("Along the way: 3 Copper Vein"). Waystride never detours for them.
-- In a group, the Group tab shows which quests your party shares.
+- In a group, the Group tab shows which quests your party shares, and what party members with Waystride are doing (see Party).
 
 ## Professions
 
@@ -316,6 +316,19 @@ Turn-in run in the step list's menu (or `/ws turnin`) plans the fastest trip to 
 ## Target button
 
 A second button beside the step list targets what the current step is about: the quest giver, the mobs to kill, or the mobs that drop the item. It works in combat; bind a key to it under Key Bindings > AddOns > Waystride. During a fight it keeps the names it had when the fight started, and only drops a living target for one of those. Turn on "Mark the mob with a skull" in settings to have it set a raid marker too.
+
+## Party
+
+When party members also have Waystride, you see each other's progress: the step card says "Party: Mira 5/8", and turns orange at a turn-in someone is not ready for. The Group tab in the info window lists everyone with their level and number of quests. "Share with your party" in settings turns this off. Messages go to your party only and hold your level, mode, quest progress and, when you lead, your route. Raids are left out.
+
+To level on one route, one player picks "Lead the party's route" in the step list's menu (or `/ws party lead`). The others get a question and follow only when they say yes. A follower's route has the leader's quests in the leader's order, with these differences:
+
+- Steps the follower still needs are added, and steps they have done are left out.
+- Their own mode, danger, elite and PvP settings still decide. Quests they cannot do stay out, and the leader sees which ones in the Group tab.
+- Their own quests come along when they add no more than 2 minutes of travel.
+- When nothing in the leader's route is for them, their own route goes on.
+
+The leader's planner favors quests that followers can do or already have. `/ws party stop` ends leading or following, and so does leaving the party.
 
 ## Pace
 

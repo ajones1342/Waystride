@@ -3,7 +3,7 @@
 --   Dungeons   dungeons for your level, quests to pick up, lockouts, Prepare
 --   Cleanup    zone by zone missed quests: progress, what is left and why
 --   Forecast   time to next level, route accuracy, session summary
---   Group      quests you share with your party
+--   Group      your party: progress, the shared route, quests you have in common
 --   Log        near-deaths and deaths, newest first
 -- Open with /ws info or the "i" button on the step list.
 
@@ -345,6 +345,9 @@ local function renderGroup()
     if size <= 1 then return "You are not in a group. Join one to see which quests you share." end
     local shared = ns.Group.Shared()
     local lines = { string.format("Group of %d.", size) }
+    local status, a, b = ns.Party.Status()
+    for _, l in ipairs(status) do lines[#lines + 1] = l end
+    lines[#lines + 1] = ""
     if ns.profile.groupElites and size >= 3 and ns.GetMode() ~= "hardcore" then
         lines[#lines + 1] = "Elite quests are in the route while the group has 3 or more."
     end
@@ -352,7 +355,7 @@ local function renderGroup()
     for _, q in ipairs(shared) do
         lines[#lines + 1] = string.format("%s%s: %s", q.name, q.elite and " |cffff8040(elite)|r" or "", table.concat(q.members, ", "))
     end
-    return table.concat(lines, "\n")
+    return table.concat(lines, "\n"), a, b
 end
 
 local function renderLog()
@@ -508,6 +511,7 @@ end
 
 ns.On("WS_PLAN_UPDATED", function() Pn.Refresh() end)
 ns.On("GROUP_ROSTER_UPDATE", function() Pn.Refresh() end)
+ns.On("WS_PARTY", function() Pn.Refresh() end)
 
 -- Exposed for tests.
 Pn.render = RENDER

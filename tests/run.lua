@@ -209,7 +209,7 @@ function GetLibQuestieDB() return Lib end
 
 -- Load the addon ------------------------------------------------------------------
 local ns = {}
-local files = { "Core", "Util", "Geo", "Data/TravelData", "Data/Holidays", "Data/Explore", "State", "Harvester", "Data", "NpcIndex", "Holiday", "Filter", "Score", "Danger", "Defer", "Group", "Gear", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Hearth", "Gather", "OnTheWay", "Pet", "Cleanup", "Explore", "Focus", "Completionist", "MainQuests", "Planner", "Travel", "SPF", "Navigation", "UI", "KillsPanel", "GearPanel", "LogCleanup", "Pace", "PacePanel", "AutoQuest", "Offered", "ItemButton", "TargetButton", "Sounds", "MapPins", "Panels", "Share", "Addons", "Settings", "Commands" }
+local files = { "Core", "Util", "Geo", "Data/TravelData", "Data/Holidays", "Data/Explore", "State", "Harvester", "Data", "NpcIndex", "Holiday", "Filter", "Score", "Danger", "Defer", "Group", "Gear", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Hearth", "Gather", "OnTheWay", "Pet", "Cleanup", "Explore", "Focus", "Completionist", "MainQuests", "Party", "Planner", "Travel", "SPF", "Navigation", "UI", "KillsPanel", "GearPanel", "LogCleanup", "Pace", "PacePanel", "AutoQuest", "Offered", "ItemButton", "TargetButton", "Sounds", "MapPins", "Panels", "Share", "Addons", "Settings", "Commands" }
 for _, f in ipairs(files) do
     local chunk = assert(loadfile(f .. ".lua"))
     chunk("Waystride", ns)
@@ -3007,6 +3007,150 @@ end)()
     P.Compare(function(o) out = o end); guard = 0; while ns.Util.IsRunning("plan") and guard < 50 do ns.Util.Step(); guard = guard + 1 end
     check(out == nil and P.trial == nil and errs == 1, "compare: a failure is reported and leaves nothing behind"); P.Build, ns.ReportError = build, rep
     P.plan, ns.char.stats = keep.plan, keep.stats
+end)()
+
+-- Party: progress and a shared route ---------------------------------------------------
+;(function()
+    local Pt, P, S = ns.Party, ns.Planner, ns.State
+    local spin = 0; while ns.Util.IsRunning("plan") and spin < 5000 do ns.Util.Step(); spin = spin + 1 end
+    local keep = { group = IsInGroup, raid = IsInRaid, name = UnitName, get = GetTime, after = C_Timer.After, chat = C_ChatInfo, active = S.active, count = S.activeCount,
+                   plan = P.plan, party = ns.char.party, print = ns.Print, focus = ns.char.focus, main = ns.char.mainQuests, popups = StaticPopupDialogs, show = StaticPopup_Show, sync = ns.profile.partySync, n = GetNumGroupMembers }
+    local clock, timers, sent, said, inParty, inRaid, names, code = 1000, {}, {}, {}, true, false, { player = "Me", party1 = "Mira", party2 = "Tor" }, 0
+    IsInGroup = function(cat) return inParty and cat == nil end
+    IsInRaid = function() return inRaid end
+    GetNumGroupMembers = function() return 3 end
+    UnitName = function(u) return names[u] end
+    GetTime = function() return clock end
+    C_Timer.After = function(s, fn) timers[#timers + 1] = { at = clock + s, fn = fn } end
+    C_ChatInfo = { SendAddonMessage = function(p, t, w) sent[#sent + 1] = { p, t, w, clock } return code end, RegisterAddonMessagePrefix = function() return 0 end }
+    ns.Print = function(t) said[#said + 1] = t end
+    local function run(secs)
+        local stop = clock + secs
+        while true do
+            local best
+            for i, t in ipairs(timers) do if t.at <= stop and (not best or t.at < timers[best].at) then best = i end end
+            if not best then break end
+            local t = table.remove(timers, best); clock = math.max(clock, t.at); t.fn()
+        end
+        clock = stop
+        local g = 0; while ns.Util.IsRunning("plan") and g < 5000 do ns.Util.Step(); g = g + 1 end
+    end
+    local function body(kind)
+        local parts
+        for _, m in ipairs(sent) do
+            local k, at, total, b = m[2]:match("^1(%u)%d+%.(%d+)%.(%d+):(.*)$")
+            if k == kind then if at == "1" then parts = {} end parts[tonumber(at)] = b end
+        end
+        return parts and table.concat(parts)
+    end
+    local seq = 0
+    local function from(who, kind, b, where) seq = seq + 1; Pt.OnMessage("Waystride", "1" .. kind .. seq .. ".1.1:" .. b, where or "PARTY", who) end
+    ns.char.party, ns.char.focus, ns.char.mainQuests, ns.profile.partySync, Pt.members = nil, nil, nil, true, {}
+    refresh(); P.Replan(true)
+    S.active = { [1] = { title = "One", complete = false, objectives = { { have = 3, need = 8 } } } }; S.activeCount = 1
+
+    -- Sending
+    ns.Fire("GROUP_ROSTER_UPDATE"); run(20)
+    check(body("H") and body("H"):find(";1;N;$") and body("Q") == "1:3/8" and not body("R"), "party: says hello with quest progress, no route unless leading")
+    local okAll, gap, last = true, 99, nil
+    for _, m in ipairs(sent) do
+        okAll = okAll and m[1] == "Waystride" and m[3] == "PARTY" and #m[2] <= 255
+        if last then gap = math.min(gap, m[4] - last) end last = m[4]
+    end
+    check(okAll and gap >= 1, "party: short messages, to the party only, at least a second apart")
+    local n = #sent; ns.Fire("WS_PROGRESS"); run(10); check(#sent == n, "party: nothing new, nothing sent")
+    S.active[1].objectives[1].have = 4; ns.Fire("WS_PROGRESS"); S.active[1].objectives[1].have = 5; ns.Fire("WS_PROGRESS"); run(10)
+    check(#sent == n + 1 and body("Q") == "1:5/8", "party: quick progress goes out once, the newest")
+    code = 3; n = #sent; S.active[1].objectives[1].have = 6; ns.Fire("WS_PROGRESS"); run(3); code = 0; run(10)
+    check(#sent > n + 1 and body("Q") == "1:6/8", "party: a refused message is tried again"); n = #sent
+    inRaid = true; ns.Fire("WS_PROGRESS"); S.active[1].objectives[1].have = 7; ns.Fire("WS_PROGRESS"); run(10); check(#sent == n, "party: silent in raids"); inRaid = false
+    ns.profile.partySync = false; ns.Fire("WS_PROGRESS"); run(10); check(#sent == n, "party: silent when switched off"); ns.profile.partySync = true
+
+    -- Receiving: only party members, only what makes sense
+    from("Mira", "H", "11;n;0;N;"); from("Mira", "Q", "1:5/8,2:c")
+    from("Stranger", "Q", "1:8/8"); from("Me", "Q", "1:8/8"); from("Tor", "Q", "1:8/8", "WHISPER")
+    check(Pt.members.Mira and Pt.members.Mira.level == 11 and not Pt.members.Stranger and not Pt.members.Me and not Pt.members.Tor, "party: only current members, over the party channel")
+    local junk = true
+    for _, t in ipairs({ "", "1Q", "1Q1.1.1:", "1Z1.1.1:x", "1Q1.9.2:1:c", "1Q1.1.999:1:c", "2Q1.1.1:1:c", "1H1.1.1:999;n;0;N;", "1R1.1.1:99999999999p", "1Q1.1.1:1:////", "1H1.1.1:|cff;;;" }) do
+        junk = junk and pcall(Pt.OnMessage, "Waystride", t, "PARTY", "Tor")
+    end
+    check(junk and Pt.members.Mira.level == 11, "party: junk does no harm")
+    Pt.OnMessage("Waystride", "1Q77.2.2:3/8", "PARTY", "Tor"); Pt.OnMessage("Waystride", "1Q77.1.2:1:", "PARTY", "Tor")
+    check(Pt.members.Tor.quests[1] and Pt.members.Tor.quests[1][1].have == 3, "party: long messages come together in any order")
+    local line = Pt.CardLine({ quest = 1, kind = "objective", index = 1 })
+    check(line and line:find("Mira 5/8", 1, true) and line:find("Tor 3/8", 1, true), "party: progress on the card: " .. tostring(line))
+    check(Pt.CardLine({ quest = 2, kind = "turnin" }):find("Mira done", 1, true) and Pt.CardLine({ quest = 1, kind = "turnin" }):find("not done yet", 1, true) and not Pt.CardLine({ quest = 5, kind = "pickup" }), "party: who still needs a quest")
+
+    -- Following: asked first, own rules, leader's order
+    local popup; StaticPopupDialogs = {}; StaticPopup_Show = function(which, text, _, data) popup = { which, text, data } end
+    S.active, S.activeCount = {}, 0; refresh(); P.Replan(true)
+    local mine = {}; for _, st in ipairs(P.plan.steps) do if st.quest > 0 then mine[#mine + 1] = st end end
+    local ids, seen = {}, {}; for _, st in ipairs(mine) do if not seen[st.quest] then seen[st.quest] = true; ids[#ids + 1] = st.quest end end
+    check(#ids >= 2, "party: test route has quests")
+    from("Mira", "H", "11;n;0;L;")
+    check(popup and popup[2] == "Mira" and popup[3] == "Mira" and not Pt.Following() and P.plan.party == nil, "party: a leader is offered, never followed unasked")
+    -- Mira does the quests in the opposite order, and one this character can't do
+    local C = { pickup = "p", objective = "o", turnin = "t" }
+    local cannot; for id in pairs(ns.Data.index) do if not seen[id] and not ns.Filter.Check(id, S.level, true) and (not cannot or id < cannot) then cannot = id end end
+    local order = { cannot .. "p" }
+    local flipped, later = {}, {}
+    for i = #ids, 1, -1 do if ns.Filter.Check(ids[i], S.level) then flipped[#flipped + 1] = ids[i] else table.insert(later, 1, ids[i]) end end
+    for _, id in ipairs(later) do flipped[#flipped + 1] = id end
+    for _, id in ipairs(flipped) do for _, st in ipairs(mine) do if st.quest == id then order[#order + 1] = st.quest .. C[st.kind] .. (st.kind == "objective" and st.index or "") end end end
+    StaticPopupDialogs.WAYSTRIDE_PARTY.OnAccept(nil, popup[3]); from("Mira", "R", table.concat(order, ",")); run(10); run(10)
+    check(Pt.Following() == "Mira" and P.plan.party and P.plan.party.leader == "Mira", "party: following plans the leader's route")
+    local got, gotSeen = {}, {}
+    for _, st in ipairs(P.plan.steps) do if st.quest > 0 and not gotSeen[st.quest] and seen[st.quest] then gotSeen[st.quest] = true; got[#got + 1] = st.quest end end
+    local firsts, fs = {}, {}
+    for _, t in ipairs(order) do local q = tonumber(t:match("^%d+")); if seen[q] and not fs[q] then fs[q] = true; firsts[#firsts + 1] = q end end
+    check(table.concat(got, ",") == table.concat(firsts, ","), "party: in the leader's order: " .. table.concat(got, ",") .. " / " .. table.concat(firsts, ","))
+    check(not P.plan.quests[cannot] and body("C") == tostring(cannot), "party: a quest you can't do stays out, and the leader hears of it")
+    check(ns.UI.HeaderText():find("Following Mira", 1, true), "party: the bar says whose route it is")
+    -- The leader is past the pickup, you are not: it is still yours to do, and first
+    local q = ids[1]
+    from("Mira", "R", q .. "t"); run(10)
+    local pos = {}; for i, st in ipairs(P.plan.steps) do if st.quest == q then pos[st.kind] = pos[st.kind] or i end end
+    check(pos.pickup and pos.turnin and pos.pickup < pos.turnin, "party: steps you still need come in, in order")
+    local ordered = true
+    for _, id in ipairs(ids) do
+        local at = {}; for i, st in ipairs(P.plan.steps) do if st.quest == id then if st.kind == "pickup" then at.p = i elseif st.kind == "turnin" then at.t = i else at.o = i end end end
+        ordered = ordered and not (at.p and at.o and at.p > at.o) and not (at.o and at.t and at.o > at.t)
+    end
+    check(ordered, "party: every quest runs pickup, objective, turn-in")
+    -- The leader handed in a quest just before you: its follow-up is not out of reach
+    local pre, nxt; for _, st in ipairs(mine) do if st.kind == "pickup" and st.after and not pre then pre, nxt = next(st.after), st.quest end end
+    check(pre and nxt, "party: test route has a follow-up")
+    from("Mira", "R", pre .. "p," .. pre .. "t," .. nxt .. "p"); run(10); run(10)
+    S.active = { [pre] = { title = "Pre", complete = true, objectives = {} } }; S.activeCount = 1; sent = {}
+    from("Mira", "R", nxt .. "p," .. nxt .. "t"); run(10); run(10)
+    local a1, a2; for i, st in ipairs(P.plan.steps) do if st.quest == pre and st.kind == "turnin" then a1 = i elseif st.quest == nxt and st.kind == "pickup" then a2 = i end end
+    check(a1 and a2 and a1 < a2 and (body("C") or "") == "", "party: hand yours in, then the follow-up")
+    S.active, S.activeCount = {}, 0
+    from("Mira", "R", tostring(cannot) .. "p"); run(10)
+    check(P.plan.party == nil and #P.plan.steps > 0, "party: nothing in it for you: your own route")
+    from("Mira", "H", "11;n;0;N;"); run(10); check(not Pt.Following() and P.plan.party == nil, "party: the leader stops, your own route is back")
+    check(not Pt.Follow("Mira") and not Pt.Follow("Nobody"), "party: only a leader can be followed")
+
+    -- Leading
+    sent = {}; check(Pt.Lead() and Pt.Leading(), "party: leading"); run(20)
+    check(body("H"):find(";L;$") and body("R") and body("R"):match("^%d+[pot]"), "party: the route goes out: " .. tostring(body("R")))
+    local lead = tonumber(body("R"):match("^%d+"))
+    from("Mira", "H", "11;n;0;F;Me"); from("Mira", "C", tostring(lead))
+    check(Pt.members.Mira.follows and Pt.Factor(lead) < 1 and Pt.Factor(99999) == 1, "party: quests a follower can't do count for less"); run(10)
+    from("Mira", "C", ""); from("Mira", "Q", lead .. ":c"); check(Pt.Factor(lead) > 1, "party: quests a follower has count for more")
+    from("Tor", "H", "9;n;0;F;Mira"); check(not Pt.members.Tor.follows, "party: following somebody else is not following you")
+    local lines, a = Pt.Status(); check(table.concat(lines, "\n"):find("follows you", 1, true) and a[1] == "Stop leading", "party: the Group tab says so")
+    check(pcall(ns.HandleCommand, "party") and pcall(ns.HandleCommand, "party stop") and not Pt.Leading() and Pt.Factor(lead) == 1, "party: the command")
+
+    -- Leaving
+    from("Mira", "H", "11;n;0;L;"); Pt.Follow("Mira"); run(10); names.party1 = nil; clock = clock + 100; ns.Fire("GROUP_ROSTER_UPDATE"); run(10)
+    check(not Pt.Following() and not Pt.members.Mira and Pt.members.Tor, "party: a leader who left is no longer followed")
+    Pt.Lead(); run(10); inParty = false; ns.Fire("GROUP_ROSTER_UPDATE"); run(10); check(not Pt.Leading() and not next(Pt.members), "party: no party, no leading")
+    check(not Pt.Lead(), "party: cannot lead alone")
+
+    IsInGroup, IsInRaid, UnitName, GetTime, C_Timer.After, C_ChatInfo, GetNumGroupMembers = keep.group, keep.raid, keep.name, keep.get, keep.after, keep.chat, keep.n
+    S.active, S.activeCount, P.plan, ns.char.party, ns.Print, ns.char.focus, ns.char.mainQuests = keep.active, keep.count, keep.plan, keep.party, keep.print, keep.focus, keep.main
+    StaticPopupDialogs, StaticPopup_Show, ns.profile.partySync, Pt.members = keep.popups, keep.show, keep.sync, {}
 end)()
 
 print(string.format("\n%d passed, %d failed", passes, failures))

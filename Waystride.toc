@@ -47,6 +47,7 @@ Explore.lua
 Focus.lua
 Completionist.lua
 MainQuests.lua
+Party.lua
 Planner.lua
 Travel.lua
 SPF.lua

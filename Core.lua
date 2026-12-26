@@ -127,6 +127,7 @@ ns.defaults = {
         sessionMinutes = 0,       -- 0 = no session budget
         gatherHints = true,
         mapPins = true,
+        partySync = true,         -- share quest progress with party members who have Waystride
         mapRoute = true,          -- a line joins the pins in route order
         lockoutHours = 24,
         restWarning = true,

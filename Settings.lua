@@ -356,6 +356,8 @@ stepper("Vendor when free slots drop to", "minFreeSlots", 0, 16, 1, nil)
 stepper("Session length (0 = off)", "sessionMinutes", 0, 240, 15, "Plan this many minutes, everything handed in, ending at an innkeeper so you log out rested.", " min")
 checkbox("Elite quests in groups", function() return P().groupElites end, function(v) P().groupElites = v; changed() end,
     "Normal mode: add elite quests to the route while you are in a group of 3 or more.")
+checkbox("Share with your party", function() return P().partySync end, function(v) ns.Party.SetOn(v) end,
+    "Party members who also have Waystride see your quest progress and level, and you see theirs. Needed to lead or follow a shared route. Nothing is sent outside your party.")
 
 section("Auto questing")
 checkbox("Accept quests", function() return P().autoAccept end, function(v) P().autoAccept = v end,

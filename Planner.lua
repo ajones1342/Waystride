@@ -432,6 +432,12 @@ function P.Build(opts)
     local style = opts.style
     if P.turnIn and not style then return P.BuildTurnIn() end
     ns.Filter.cleanup = nil
+    -- Following a party member's route; with nothing in it for you, your own goes on.
+    local shared = not style and ns.Party and ns.Party.Route()
+    if shared then
+        local plan = P.BuildShared(shared)
+        if plan then return plan end
+    end
     if not style then
         if ns.Explore and ns.Explore.Zone() then return P.BuildExplore() end
         if ns.Cleanup and ns.Cleanup.Area() then return P.BuildCleanup() end
@@ -483,6 +489,7 @@ function P.Build(opts)
         for _, st in ipairs(stops) do work = work + st.work end
         local first = stops[1].point or (stops[2] and stops[2].point)
         if Mq then value = value * Mq.Lean(rec.id, first and first.area) end
+        if ns.Party then value = value * ns.Party.Factor(rec.id) end
         return { rec = rec, stops = stops, value = value, rate = value / t, active = S.active[rec.id] ~= nil,
                  localRate = value / (work + 60), area = first and first.area }
     end
@@ -1349,6 +1356,152 @@ function P.Advance()
     if moved then ns.Fire("WS_PLAN_UPDATED", plan) end
     -- Last area uncovered: the rebuild ends exploration and says so.
     if moved and (plan.explore or plan.completionist) and not plan.steps[1] then ns.Fire("WS_REPLAN", "explored") end
+end
+
+-- The party leader's route for this character: the leader's quests in the leader's order.
+-- Stops this character has done already are left out, stops only this character still
+-- needs go in where they cost least, and every quest passes this character's own checks.
+-- leader = { { quest, kind, index } }. nil when nothing in it is for you.
+local OWN_DETOUR = 120 -- seconds a quest of your own may add to the leader's route
+function P.BuildShared(leader)
+    local S, F = ns.State, ns.Filter
+    local level, from = S.level, Geo.PlayerPoint()
+    P.from = from
+    if ns.Services then ns.Services.visitedMerchant = false end
+    wipe(F.assumeDone)
+
+    local order, stopsOf, cant = {}, {}, {}
+    -- Quests begun together that the leader has handed in already come first: you are
+    -- about to hand them in too, and what they unlock is in the leader's route.
+    local leads = {}
+    for _, st in ipairs(leader) do leads[st.quest] = true end
+    local behind = {}
+    for id in pairs(ns.Party.seen or {}) do if S.active[id] and not leads[id] then behind[#behind + 1] = id end end
+    table.sort(behind)
+    for _, id in ipairs(behind) do
+        local okC, fine = U.Try(F.Check, id, level)
+        local rec = okC and fine and ns.Data.Get(id)
+        local stops = rec and makeStops(rec, level) or {}
+        if #stops > 0 then
+            stopsOf[id], order[#order + 1] = stops, id
+            F.assumeDone[id] = true
+        end
+    end
+    for _, st in ipairs(leader) do
+        local id = st.quest
+        if stopsOf[id] == nil then
+            stopsOf[id] = false
+            -- Grey quests too: the leader's route has them for what they unlock.
+            local okC, fine = U.Try(F.Check, id, level, true)
+            local rec = okC and fine and not S.completed[id] and ns.Data.Get(id) or nil
+            if rec then
+                local stops = makeStops(rec, level)
+                if #stops > 0 then
+                    if stops[1].kind == "pickup" then
+                        local after = {}
+                        for _, list in ipairs({ rec.preSingle or {}, rec.preGroup or {} }) do
+                            for _, pre in ipairs(list) do
+                                pre = math.abs(pre)
+                                if F.assumeDone[pre] and not S.completed[pre] then after[pre] = true end
+                            end
+                        end
+                        stops[1].after = next(after) and after or nil
+                    end
+                    stopsOf[id], order[#order + 1] = stops, id
+                end
+            elseif not S.completed[id] then
+                cant[id] = true
+            end
+        end
+        -- Follow the leader's order: only a turn-in opens follow-ups and closes others.
+        if st.kind == "turnin" and stopsOf[id] then F.assumeDone[id] = true end
+        U.Yield()
+    end
+    wipe(F.assumeDone)
+    ns.Party.ReportCant(cant)
+
+    -- What the leader still does too, in the leader's order.
+    local route, placed = {}, {}
+    for _, l in ipairs(leader) do
+        for _, st in ipairs(stopsOf[l.quest] or {}) do
+            if not placed[st] and st.kind == l.kind and (st.kind ~= "objective" or st.index == l.index) then
+                placed[st] = true
+                route[#route + 1] = st
+                break
+            end
+        end
+    end
+    -- What only you still need, between the quest's other stops.
+    for _, id in ipairs(order) do
+        for _, stop in ipairs(stopsOf[id]) do
+            if not placed[stop] then
+                local lo, hi = 1, #route + 1
+                if stop.kind == "pickup" then lo = afterPos(route, stop.after) end
+                for i, other in ipairs(route) do
+                    if other.quest == id then
+                        if other.kind == "pickup" or stop.kind == "turnin" then lo = math.max(lo, i + 1)
+                        elseif stop.kind == "pickup" or other.kind == "turnin" then hi = math.min(hi, i) end
+                    elseif stop.kind == "turnin" and other.kind == "pickup" and other.after and other.after[id] then
+                        hi = math.min(hi, i)
+                    end
+                end
+                local at, cost = lo, nil
+                for pos = lo, math.max(lo, hi) do
+                    local d = insertDelta(route, pos, stop, from, level)
+                    if not cost or d < cost then at, cost = pos, d end
+                end
+                table.insert(route, at, stop)
+                placed[stop] = true
+            end
+        end
+        U.Yield()
+    end
+    -- No room in the log: the last quests you do not have yet wait.
+    local cap = S.logCap or ns.profile.maxQuestLog
+    for i = #order, 1, -1 do
+        if logFits(route, cap) then break end
+        local id = order[i]
+        if not S.active[id] then
+            for j = #route, 1, -1 do if route[j].quest == id then table.remove(route, j) end end
+            stopsOf[id] = false
+        end
+    end
+    -- Your other quests come along when they are on the way.
+    local quests = {}
+    local own = {}
+    for id in pairs(S.active) do if not stopsOf[id] then own[#own + 1] = id end end
+    table.sort(own)
+    for _, id in ipairs(own) do
+        local okC, fine, _, rec = U.Try(F.Check, id, level)
+        local stops = okC and fine and rec and makeStops(rec, level) or {}
+        if #stops > 0 then
+            local r, added = tryInsert(route, stops, from, level)
+            local work = 0
+            for _, st in ipairs(stops) do work = work + st.work end
+            if #route > 0 and added - work <= OWN_DETOUR then route = r end
+        end
+        U.Yield()
+    end
+    if #route == 0 then return nil end
+
+    local questSteps, xp = #route, 0
+    for _, st in ipairs(route) do quests[st.quest] = true end
+    for id in pairs(quests) do xp = xp + Sc.XP(ns.Data.Get(id), level) end
+    local insert = function(r, stops) return tryInsert(r, stops, from, level) end
+    local okS, withServices = U.Try(ns.Services.Add, route, from, level, insert)
+    if okS then route = withServices else ns.ReportError("extra stops", withServices) end
+    if ns.profile.trainFirst then
+        local okT, step = U.Try(ns.Services.TrainStep, from, level)
+        if okT and step then route = tryInsert(route, { step }, from, level) end
+    end
+    local plan = { steps = route, quests = quests, seconds = 0, xp = xp, level = level, candidates = #order, builtAt = time(),
+                   questSteps = questSteps, party = { leader = ns.Party.Following(), cant = cant } }
+    P.GroupTimed(plan.steps)
+    P.DropOrphans(plan.steps)
+    plan.seconds = routeTime(plan.steps, from, level)
+    setEtas(plan.steps, from, level)
+    P.AddFlights(plan, from, level)
+    return plan
 end
 
 -- Turn-in run: the fastest trip to hand in every completed quest in your log,
