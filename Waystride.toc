@@ -57,6 +57,8 @@ KillsPanel.lua
 GearPanel.lua
 GearFinder.lua
 FinderPanel.lua
+Farm.lua
+FarmPanel.lua
 LogCleanup.lua
 Pace.lua
 PacePanel.lua

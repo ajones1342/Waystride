@@ -191,6 +191,7 @@ function Cl.Start(area)
     ns.char.cleanup = { area = area }
     ns.char.focus = nil     -- a cleanup replaces any focus or exploration
     ns.char.explore = nil
+    ns.char.farm = nil
     ns.Print("Zone cleanup: " .. Cl.Name(area) .. ". /ws cleanup off to go back to leveling.")
     ns.Planner.Replan()
 end

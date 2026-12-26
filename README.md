@@ -319,6 +319,16 @@ Auto-equip is off by default. "Quest rewards" puts on better gear that quests ga
 
 The search runs in the background after login, level-ups and turn-ins, and lets the route favor quests that reward an upgrade. "Find gear upgrades" in settings limits it to while the window is open.
 
+## Farming routes
+
+"Farm herbs, ore, cloth or items" in the mode button's menu, "Farming" in the step list's menu, or `/ws farm`. Pick herbs, ore, both, chests or a cloth, or type a name: a herb or ore ("tin"), or the full name of an item that mobs drop. The window lists the best zones for your level, with the spots, the length of a lap and how far away it is. Go turns the loop into your route; it starts at the nearest stop and goes round until you stop farming.
+
+- Herbs and ore need the profession, and only nodes your skill can gather count. Nodes near your skill rank higher. No recipes or skill-up plans: other addons do that well.
+- Cloth comes from humanoids of the right level: linen to about 16, wool to 27, silk to 40, mageweave to 50, then runecloth. Timbermaw are left out, since killing them costs reputation. Loops keep to mobs you can take on, a level below you or lower in hardcore. Elites are left out.
+- Herb and ore stops are done once you get there; mob stops after a while, longer where there are more of them. The skip button goes to the next stop.
+- A number after the name is how many you want ("wool 40"): farming ends when you have them. Otherwise "Stop farming" brings your normal route back.
+- The spots are QuestieDB's spawn points. Only some are up at any time, and some are in caves or on cliffs the data does not show.
+
 ## Turn-in run
 
 Turn-in run in the step list's menu (or `/ws turnin`) plans the fastest trip to hand in every completed quest in your log, using flights, rides and your Hearthstone. It ends by itself when everything is handed in. Pick it again to stop early.

@@ -61,6 +61,40 @@ function Ga.CanGather(objectId)
     return have ~= nil and have >= need
 end
 
+Ga.Ids = ids
+
+-- A herb or ore by part of its name ("tin", "mageroyal"); exact: the whole name only.
+function Ga.FindNode(text, exact)
+    for _, list in ipairs({ HERBS, ORES }) do
+        for _, e in ipairs(list) do
+            local n = e[1]:lower()
+            if n == text or (not exact and n:find(text, 1, true)) then return e[1] end
+        end
+    end
+    return nil
+end
+
+-- Nodes to farm with your skill: { {name, skill}, ... }, else an empty list and why.
+-- kind: "herb", "ore", "both", or "node" for the one called `node`.
+function Ga.Known(kind, node)
+    local herb, mine = Ga.Skills()
+    local out, need = {}, nil
+    local function add(list, skill)
+        for _, e in ipairs(list) do
+            if kind ~= "node" or e[1] == node then
+                if skill and skill >= e[2] then out[#out + 1] = e else need = need or e[2] end
+            end
+        end
+    end
+    if kind ~= "ore" then add(HERBS, herb) end
+    if kind ~= "herb" then add(ORES, mine) end
+    if #out > 0 then return out end
+    if kind == "herb" then return out, "You have not learned Herbalism." end
+    if kind == "ore" then return out, "You have not learned Mining." end
+    if kind == "both" then return out, "You have not learned Herbalism or Mining." end
+    return out, string.format("%s needs %s %d.", tostring(node), Ga.NodeNeed(node) == "herb" and "Herbalism" or "Mining", need or 1)
+end
+
 -- { {name, count}, ... } for nodes within reach of the given points.
 function Ga.Near(points)
     if not ns.profile.gatherHints then return {} end

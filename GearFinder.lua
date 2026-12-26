@@ -135,7 +135,7 @@ local function mobSource(npc, level, ilvl)
         end
         return nil
     end
-    if ns.NpcIndex.FriendlyTo(info.friendly, ns.State.faction) then return nil end
+    if ns.NpcIndex.OffLimits(info.friendly, ns.State.faction) then return nil end
     local hard = ns.GetMode() == "hardcore"
     -- 1 elite, 2 rare elite, 3 boss, 4 rare. Common mobs drop such things too seldom to go for.
     if (info.rank or 0) == 0 then return nil end

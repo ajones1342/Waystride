@@ -40,6 +40,7 @@ local HELP = {
     "/ws auto on|off  accept and turn in quests automatically (hold Shift to skip once)",
     "/ws reward upgrade|value|ask  how to pick among quest rewards (upgrade: best for your spec)",
     "/ws gear [list|auto|<spec>|equip off/quest/all|reset]  open the gear window; the rest changes it from chat",
+    "/ws farm [herbs|ore|both|chests|cloth|<name> [amount]|stop]  loops to farm herbs, ore, chests, cloth or an item mobs drop",
     "/ws gear find [stop]  upgrades you could go and get now; stop drops the one you are going for",
     "/ws party [lead|follow|stop]  lead your party's route or follow someone else's; alone it shows everyone's progress",
     "/ws pace [reset]  XP per hour, time per level, time to the level cap and how the modes compare; reset starts over",
@@ -67,7 +68,7 @@ local function setNumber(key, v, lo, hi)
 end
 
 local MODULES = { "Core", "Util", "Geo", "State", "Harvester", "Data", "NpcIndex", "Filter", "Score", "Danger", "Group",
-    "Gear", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Hearth", "Gather", "Completionist", "Main", "Party", "Planner", "Travel", "SPF", "Navigation", "UI", "GearPanel", "GearFinder", "FinderPanel", "LogCleanup", "Pace", "PacePanel", "AutoQuest", "ItemButton", "TargetButton", "Sounds",
+    "Gear", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Hearth", "Gather", "Completionist", "Main", "Party", "Planner", "Travel", "SPF", "Navigation", "UI", "GearPanel", "GearFinder", "FinderPanel", "Farm", "FarmPanel", "LogCleanup", "Pace", "PacePanel", "AutoQuest", "ItemButton", "TargetButton", "Sounds",
     "MapPins", "Panels", "Share", "Settings", "Commands" }
 
 local function status()
@@ -463,6 +464,11 @@ function ns.HandleCommand(msg)
             if not map then ns.Print("No zone with exploration data matches \"" .. arg .. "\".") return end
             Ex.Start(map)
         end
+    elseif cmd == "farm" then
+        if arg == "stop" or arg == "off" then
+            if not ns.Farm.Stop() then ns.Print("You are not farming.") end
+        elseif arg == "" then ns.FarmPanel.Toggle()
+        else ns.FarmPanel.Show(); ns.FarmPanel.Search(arg) end
     elseif cmd == "defer" then
         local step = ns.Planner.plan and ns.Planner.plan.steps[1]
         if not step or not step.quest or step.quest <= 0 then ns.Print("The current step is not a quest.") return end

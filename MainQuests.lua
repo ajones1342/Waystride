@@ -32,7 +32,7 @@ end
 
 -- On, and nothing you picked by hand is running instead.
 function M.Active()
-    return M.On() and not ns.Completionist.On() and not ns.char.focus and not ns.char.cleanup and not ns.char.explore
+    return M.On() and not ns.Completionist.On() and not ns.char.focus and not ns.char.cleanup and not ns.char.explore and not ns.char.farm
 end
 
 function M.Style()
@@ -46,7 +46,7 @@ function M.SetStyle(style)
     if ns.Completionist.On() then ns.char.completionist.on = false end
     if style == "main" then
         ns.char.mainQuests = true
-        ns.char.focus, ns.char.cleanup, ns.char.explore = nil, nil, nil
+        ns.char.focus, ns.char.cleanup, ns.char.explore, ns.char.farm = nil, nil, nil, nil
         ns.Print("Main quests mode on: quests that lead to higher zones and each zone's biggest quests come first, side quests on the way fill the gaps.")
     else
         ns.char.mainQuests = nil

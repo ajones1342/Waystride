@@ -446,6 +446,10 @@ function P.Build(opts)
         if plan then return plan end
     end
     if not style then
+        if ns.Farm and ns.Farm.Active() then
+            local plan = P.BuildFarm()
+            if plan then return plan end
+        end
         if ns.Explore and ns.Explore.Zone() then return P.BuildExplore() end
         if ns.Cleanup and ns.Cleanup.Area() then return P.BuildCleanup() end
         if ns.Completionist and ns.Completionist.Active() then return P.BuildCompletionist(opts) end
@@ -1124,6 +1128,7 @@ local function stepDone(step)
     end
     if step.kind == "vendor" or step.kind == "shop" then return ns.Services.visitedMerchant end
     if step.kind == "sell" then return not ns.Services.selling end
+    if step.kind == "farm" then return step.reached == true end
     if step.kind == "gear" then return ns.GearFinder.Have(step.item) end
     if step.kind == "flightpath" then return ns.Services.KnowsFlight(step.npc, step.point) end
     if step.kind == "bind" then return ns.Hearth.BoundAt(step.point) end
@@ -1157,7 +1162,7 @@ end
 -- How the route's estimates compare with reality: actual / planned seconds for
 -- finished steps, as a running average per character.
 local function learnAccuracy(step)
-    if not step.eta or step.eta < 20 or not step.headSince then return end
+    if step.kind == "farm" or not step.eta or step.eta < 20 or not step.headSince then return end
     local actual = GetTime() - step.headSince
     if actual <= 0 or actual > step.eta * 4 + 600 then return end -- AFK, detours
     local acc = ns.char.accuracy or { ratio = 1, n = 0 }
@@ -1385,7 +1390,7 @@ function P.Advance()
     if plan.steps[1] and not plan.steps[1].headSince then plan.steps[1].headSince = GetTime() end
     if moved then ns.Fire("WS_PLAN_UPDATED", plan) end
     -- Last area uncovered: the rebuild ends exploration and says so.
-    if moved and (plan.explore or plan.completionist) and not plan.steps[1] then ns.Fire("WS_REPLAN", "explored") end
+    if moved and (plan.explore or plan.completionist or plan.farm) and not plan.steps[1] then ns.Fire("WS_REPLAN", "explored") end
 end
 
 -- The party leader's route for this character: the leader's quests in the leader's order.
@@ -1908,6 +1913,20 @@ end
 
 -- Zone exploration: every area of the zone you have not uncovered, in the order
 -- that walks them fastest from where you stand.
+-- The farming loop as the route. Nil ends it: the loop can no longer be made.
+function P.BuildFarm()
+    local level, from = ns.State.level, Geo.PlayerPoint()
+    local steps = ns.Farm.Build()
+    if not steps then
+        ns.Print("No farming loop here any more. Back to your route.")
+        ns.char.farm = nil
+        return nil
+    end
+    P.from, P.fresh = from, nil
+    return { steps = steps, quests = {}, seconds = routeTime(steps, from, level), xp = 0, level = level,
+             candidates = #steps, builtAt = time(), questSteps = #steps, farm = true }
+end
+
 function P.BuildExplore()
     local Ex = ns.Explore
     local level = ns.State.level

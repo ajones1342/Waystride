@@ -38,7 +38,7 @@ function Pc.Mode()
     if inside then return "dungeon" end
     if ns.IsPaused() then return "paused" end
     local c = ns.char
-    if c.focus or c.cleanup or c.explore or ns.Planner.turnIn then return "picked" end
+    if c.focus or c.cleanup or c.explore or c.farm or ns.Planner.turnIn then return "picked" end
     return ns.Main.Style()
 end
 

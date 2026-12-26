@@ -18,7 +18,7 @@ end
 function Fo.SetZone(area, name)
     if not area then return end
     ns.char.focus = { area = area, name = name or ns.Geo.AreaName(area) }
-    ns.char.cleanup, ns.char.explore = nil, nil
+    ns.char.cleanup, ns.char.explore, ns.char.farm = nil, nil, nil
     ns.Print("Focus: " .. Fo.Name() .. ". Quests elsewhere wait until you clear it (/ws focus off).")
     ns.Planner.fresh = true
     ns.Planner.Replan(false, false)
@@ -36,7 +36,7 @@ function Fo.SetQuest(id)
     if not area or area <= 0 then ns.Print("Cannot tell where " .. tostring(rec.name) .. " is.") return end
     local ok, why = ns.Filter.Check(id, ns.State.level)
     ns.char.focus = { area = area, quest = id, name = ns.Geo.AreaName(area) }
-    ns.char.cleanup, ns.char.explore = nil, nil
+    ns.char.cleanup, ns.char.explore, ns.char.farm = nil, nil, nil
     ns.Print(string.format("Focus: %s in %s.%s", rec.name or id, Fo.Name(),
         ok and "" or (" It cannot be done yet (" .. tostring(why) .. "), so the route stays in its zone.")))
     ns.Planner.fresh = true
@@ -131,6 +131,9 @@ function Fo.OpenMenu(owner)
         if Cl.Area() then root:CreateButton("Stop cleanup (" .. Cl.Name() .. ")", function() Cl.Stop() end) end
         local Ex = ns.Explore
         if Ex.Zone() then root:CreateButton("Stop exploring (" .. Ex.Name() .. ")", function() Ex.Stop() end) end
+        local farm = ns.Farm.Active()
+        if farm then root:CreateButton("Stop farming (" .. tostring(farm.name) .. ")", function() ns.Farm.Stop() end) end
+        root:CreateButton("Farm herbs, ore, cloth or items...", function() ns.FarmPanel.Show() end)
         local here = (ns.Geo.PlayerPoint() or {}).area
         if here then
             root:CreateButton("This zone (" .. tostring(ns.Geo.AreaName(here)) .. ")", function() Fo.SetZone(here) end)

@@ -36,6 +36,12 @@ function NI.FriendlyTo(friendly, faction)
     return friendly:find(letter, 1, true) ~= nil
 end
 
+-- Something your side cannot attack. Friendly to both ("AH") is how the data marks
+-- neutral mobs such as boars; ask this only about NPCs that drop things.
+function NI.OffLimits(friendly, faction)
+    return NI.FriendlyTo(friendly, faction) and not NI.FriendlyTo(friendly, faction == "Alliance" and "Horde" or "Alliance")
+end
+
 function NI.BuildAsync()
     local LQ = ns.LibQuestieDB
     local flags = LQ.Enum.npcFlags or {}

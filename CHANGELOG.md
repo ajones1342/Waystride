@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Farming routes ("Farming" in the menus or `/ws farm`): loops for herbs, ore, chests, cloth, or an item that mobs drop. Pick what to farm, see the best zones for your level and skill, and Go makes the loop your route, lap after lap. "wool 40" stops once you have 40.
 - Gear finder ("Find upgrades" in the gear window, the menu or `/ws gear find`): upgrades you could go and get now from quests, dungeons, vendors and rare mobs, rated for your spec, the biggest first. Go puts one at the front of your route, with the quests that lead to it. Filter by slot and source.
 - Quests you have not picked up yet count as a gear upgrade too when a reward beats what you wear, so the route favors them and the step card says so. "Find gear upgrades" in settings turns this off.
 - Fixed: a lead-in quest ("go and see so-and-so") could be routed after the quest it leads to, when it is no longer offered. It now comes first, or is left out when that is not worth it.

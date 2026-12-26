@@ -126,6 +126,7 @@ function Ex.Start(map)
     ns.char.explore = { map = map }
     ns.char.cleanup = nil     -- exploring replaces a cleanup or a focus
     ns.char.focus = nil
+    ns.char.farm = nil
     local warn = Ex.DangerText(map)
     ns.Print(string.format("Exploring %s: %d of %d areas left. /ws explore off to go back to leveling.",
         Ex.Name(map), #missing, total))

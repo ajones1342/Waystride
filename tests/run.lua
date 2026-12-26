@@ -209,7 +209,7 @@ function GetLibQuestieDB() return Lib end
 
 -- Load the addon ------------------------------------------------------------------
 local ns = {}
-local files = { "Core", "Util", "Geo", "Data/TravelData", "Data/Holidays", "Data/Explore", "State", "Harvester", "Data", "NpcIndex", "Holiday", "Filter", "Score", "Danger", "Defer", "Group", "Gear", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Hearth", "Gather", "OnTheWay", "Pet", "Cleanup", "Explore", "Focus", "Completionist", "MainQuests", "Party", "Planner", "Travel", "SPF", "Navigation", "UI", "KillsPanel", "GearPanel", "GearFinder", "FinderPanel", "LogCleanup", "Pace", "PacePanel", "AutoQuest", "Offered", "ItemButton", "TargetButton", "Sounds", "MapPins", "Panels", "Share", "Addons", "Settings", "Commands" }
+local files = { "Core", "Util", "Geo", "Data/TravelData", "Data/Holidays", "Data/Explore", "State", "Harvester", "Data", "NpcIndex", "Holiday", "Filter", "Score", "Danger", "Defer", "Group", "Gear", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Hearth", "Gather", "OnTheWay", "Pet", "Cleanup", "Explore", "Focus", "Completionist", "MainQuests", "Party", "Planner", "Travel", "SPF", "Navigation", "UI", "KillsPanel", "GearPanel", "GearFinder", "FinderPanel", "Farm", "FarmPanel", "LogCleanup", "Pace", "PacePanel", "AutoQuest", "Offered", "ItemButton", "TargetButton", "Sounds", "MapPins", "Panels", "Share", "Addons", "Settings", "Commands" }
 for _, f in ipairs(files) do
     local chunk = assert(loadfile(f .. ".lua"))
     chunk("Waystride", ns)
@@ -3247,6 +3247,89 @@ end)()
     NI.info, NI.ready, ns.Dungeons.List, ns.Geo.dungeons, ns.char.dungeonPrep, ns.char.gearSpec, ns.char.gearGoal = keep.npc, keep.ready, keep.dungeons, keep.geo, keep.prep, keep.spec, nil
     P.plan, S.active, S.activeCount, S.classFile, ns.profile.classChainFocus, ns.profile.rewardChoice = keep.plan, keep.active, keep.count, keep.file, keep.focus, keep.choice
     G.Forget(true); Gf.Forget(); Gf.list, Gf.byQuest = {}, {}; ns.Data.Invalidate()
+end)()
+
+-- Farming ---------------------------------------------------------------------------------
+;(function()
+    local Fa, P, S, NI, Ga, LQ = ns.Farm, ns.Planner, ns.State, ns.NpcIndex, ns.Gather, ns.LibQuestieDB
+    local function idle() local n = 0; while (ns.Util.IsRunning("plan") or ns.Util.IsRunning("farm") or ns.Util.IsRunning("gearfind")) and n < 9000 do ns.Util.Step(); n = n + 1 end end
+    idle()
+    local keep = { item = LQ.Item, object = LQ.Object, npc = LQ.Npc, skills = Ga.Skills, info = NI.info, zones = NI.byZone, ready = NI.ready, print = ns.Print, plan = P.plan, C_Item = C_Item, levels = ns.Explore.Levels, me = ns.Geo.PlayerPoint, name = ns.Data.NpcName }
+    local said, herb, mine, count = {}, 80, nil, 0
+    ns.Print = function(t) said[#said + 1] = t end
+    Ga.Skills = function() return herb, mine end
+    -- A ring of nodes in Durotar (area 14), a crowd in one spot, and one far off.
+    local ring, crowd = {}, {}
+    for i = 0, 11 do ring[#ring + 1] = { 50 + 12 * math.cos(i * math.pi / 6), 50 + 12 * math.sin(i * math.pi / 6) } end
+    for i = 1, 20 do crowd[i] = { 50 + i * 0.15, 50 } end
+    local objs = { Peacebloom = { 9001, { [14] = ring } }, Mageroyal = { 9002, { [14] = crowd } }, ["Tin Vein"] = { 9003, { [14] = ring } }, Dreamfoil = { 9004, { [14] = ring } } }
+    LQ.Object = setmetatable({ IdsByName = function(n) return objs[n] and { objs[n][1] } or {} end,
+        GetRaw = function(id) for _, o in pairs(objs) do if o[1] == id then return o[2] end end end }, { __index = keep.object })
+    local mobs = { [9101] = { "Defias Bandit", 17, 8 }, [9102] = { "Mottled Boar", 7, 8, "AH" }, [9103] = { "Harvest Golem", 17, 8 }, [9104] = { "Riverpaw Brute", 20, 16 }, [9105] = { "Razor Hill Grunt", 85, 8, "H" } }
+    NI.info, NI.byZone, NI.ready = {}, { [14] = { hostile = {}, elite = {}, service = {} } }, true
+    for id, m in pairs(mobs) do NI.info[id] = { min = m[3], max = m[3], rank = 0, flags = 0, friendly = m[4], zone = 14 }; if not m[4] then table.insert(NI.byZone[14].hostile, id) end end
+    LQ.Npc = setmetatable({ factionID = function(id) return mobs[id] and mobs[id][2] end, spawns = function(id) return mobs[id] and { [14] = ring } or keep.npc.spawns(id) end }, { __index = keep.npc })
+    ns.Data.NpcName = function(id) return mobs[id] and mobs[id][1] or keep.name(id) end
+    LQ.Item = setmetatable({ name = function(id) return ({ [769] = "Chunk of Boar Meat", [770] = "Junk" })[id] end, IdsByName = function(n) return n == "Chunk of Boar Meat" and { 769 } or nil end,
+        npcDrops = function(id) return id == 769 and { 9102, 9105 } or nil end }, { __index = keep.item })
+    C_Item = setmetatable({ GetItemCount = function() return count end }, { __index = keep.C_Item })
+    ns.Explore.Levels = function() return 1, 10 end
+
+    -- What you type
+    check(Fa.Parse("Herbs").kind == "herb" and Fa.Parse("ore").kind == "ore" and Fa.Parse("chests").kind == "chest", "farm: kinds")
+    check(Fa.Parse("tin").node == "Tin Vein" and Fa.Parse("tin ore").node == "Tin Vein" and Fa.Parse("mageroyal").node == "Mageroyal", "farm: a node by part of its name")
+    local wool = Fa.Parse("wool 40"); check(wool.kind == "cloth" and wool.id == 2592 and wool.want == 40, "farm: cloth with an amount")
+    check(Fa.Parse("chunk of boar meat").id == 769 and Fa.Parse("|Hitem:769:0|h[x]|h").id == 769, "farm: an item by name or link")
+    check(Fa.Parse("|Hitem:770|h") == nil and Fa.Parse("nonsense") == nil and Fa.Parse("") == nil, "farm: nothing to farm")
+    check(Fa.ClothFor(9).id == 2589 and Fa.ClothFor(30).id == 4306 and Fa.ClothFor(60).id == 14047, "farm: cloth for your level")
+    check(Fa.IsHumanoid(9101) and not Fa.IsHumanoid(9102) and not Fa.IsHumanoid(9103), "farm: humanoids by faction, no golems")
+
+    -- The loops
+    local function find(text) Fa.Find(Fa.Parse(text)); idle(); return Fa.results[1] end
+    local l = find("herbs")
+    local seen, distinct = {}, 0
+    for _, list in ipairs({ ring, crowd }) do for _, c in ipairs(list) do
+        local p = ns.Geo.FromArea(14, c[1], c[2]); local k = math.floor(p.x / 5) .. ":" .. math.floor(p.y / 5)
+        if not seen[k] then seen[k] = true; distinct = distinct + 1 end
+    end end
+    check(l and l.spots == distinct and distinct > 12 and distinct < 32, "farm: nodes on the same spot count once (" .. tostring(l and l.spots) .. " of " .. distinct .. ")")
+    check(l and l.area == 14 and l.names:find("Peacebloom", 1, true) and not l.names:find("Dreamfoil", 1, true), "farm: only herbs your skill can pick")
+    local function length(stops) local d = 0; for i = 1, #stops do d = d + ns.Geo.Distance(stops[i].p, stops[i % #stops + 1].p) end return d end
+    local pb = find("peacebloom"); local around = 0
+    for i = 1, #ring do local a, b = ring[i], ring[i % #ring + 1]; around = around + ns.Geo.Distance(ns.Geo.FromArea(14, a[1], a[2]), ns.Geo.FromArea(14, b[1], b[2])) end
+    check(pb and pb.spots == 12 and length(pb.stops) <= around * 1.01, "farm: a ring of spots is walked as a ring")
+    check(not find("ore") and Fa.why:find("Mining", 1, true) and not find("dreamfoil") and Fa.why:find("270", 1, true), "farm: says what skill is missing")
+    ns.Explore.Levels = function() return 40, 50 end; check(not find("herbs") and Fa.why, "farm: no zone far above you"); ns.Explore.Levels = function() return 1, 10 end
+    l = find("linen"); check(l and l.names == "Defias Bandit", "farm: cloth from humanoids at your level")
+    local boar = find("chunk of boar meat"); check(boar and boar.names == "Mottled Boar", "farm: neutral mobs count, your own side's guards do not")
+    ns.SetMode("hardcore"); local real = S.level; S.level = 8; check(not find("linen"), "farm: hardcore stays a level above the mobs"); S.level = real; ns.SetMode("normal"); idle()
+
+    -- The route
+    ns.char.focus = { area = 14, name = "x" }
+    count = 5; pb = find("peacebloom"); Fa.Start(Fa.target, pb); idle(); P.Replan(true)
+    check(P.plan.farm and #P.plan.steps == #pb.stops and P.plan.steps[1].kind == "farm" and not ns.char.focus, "farm: the loop is the route")
+    check(pcall(ns.UI.Refresh) and ns.UI.HeaderText():find("Farming Peacebloom", 1, true) and Fa.CardLine():find("Lap 1", 1, true), "farm: header and card")
+    check(not ns.Main.Active() and not ns.Completionist.Active() and ns.Pace.Mode() ~= "leveling", "farm: other modes step aside")
+    local at = P.plan.steps[1].point; ns.Geo.PlayerPoint = function() return at end
+    local n = #P.plan.steps; Fa.Tick(100); check(#P.plan.steps == n - 1, "farm: a node stop is done when you get there")
+    P.Replan(true); check(#P.plan.steps == n - 1, "farm: a new plan keeps your place in the lap")
+    ns.UI.Skip(Fa.STOP); check(#P.plan.steps == n - 2, "farm: skip goes to the next stop")
+    for _ = 1, 40 do if (Fa.lap or 1) > 1 then break end; if P.plan.steps[1] then Fa.Skip() end; idle(); if not P.plan.steps[1] then P.Replan(true) end end
+    check(Fa.lap == 2 and #P.plan.steps == n and Fa.Active(), "farm: then the next lap")
+    Fa.loop = nil; P.Replan(true); check(P.plan.farm and #P.plan.steps > 0, "farm: goes on after a reload")
+    -- Mobs: stay a while; an amount ends it
+    ns.Geo.PlayerPoint = keep.me; count = 5; local t = Fa.Parse("linen 10"); Fa.Find(t); idle(); Fa.Start(t, Fa.results[1]); idle(); P.Replan(true)
+    at = P.plan.steps[1].point; ns.Geo.PlayerPoint = function() return at end; n = #P.plan.steps
+    Fa.Tick(100); Fa.Tick(110); check(#P.plan.steps == n, "farm: mobs take a while"); Fa.Tick(300); check(#P.plan.steps == n - 1, "farm: then on to the next group")
+    count = 14; Fa.Tick(301); check(Fa.Active() and Fa.Got() == 9, "farm: counts from what you had"); count = 15; Fa.Tick(302); check(not Fa.Active(), "farm: ends when you have enough")
+    idle(); P.Replan(true); check(not P.plan.farm, "farm: your route is back")
+    -- The window
+    check(pcall(ns.HandleCommand, "farm herbs") and pcall(ns.HandleCommand, "farm zzz") and pcall(ns.HandleCommand, "farm stop") and pcall(ns.HandleCommand, "farm"), "farm: the window and the commands")
+    idle()
+
+    LQ.Item, LQ.Object, LQ.Npc, Ga.Skills, NI.info, NI.byZone, NI.ready = keep.item, keep.object, keep.npc, keep.skills, keep.info, keep.zones, keep.ready
+    ns.Print, C_Item, ns.Explore.Levels, ns.Geo.PlayerPoint, ns.Data.NpcName = keep.print, keep.C_Item, keep.levels, keep.me, keep.name
+    ns.char.farm, ns.char.focus, Fa.loop, Fa.left, Fa.results = nil, nil, nil, nil, {}; P.plan = keep.plan
 end)()
 
 -- Lead-in quests come before the quest they lead to -------------------------------------

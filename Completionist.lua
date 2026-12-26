@@ -29,7 +29,7 @@ end
 
 -- On, and nothing you picked by hand is running instead.
 function Co.Active()
-    return Co.On() and not ns.char.focus and not ns.char.cleanup and not ns.char.explore
+    return Co.On() and not ns.char.focus and not ns.char.cleanup and not ns.char.explore and not ns.char.farm
 end
 
 -- The zone being finished now, or nil.
@@ -46,7 +46,7 @@ function Co.SetOn(on)
     if on then
         -- The mode starts now, so it replaces whatever was picked by hand before.
         ns.char.mainQuests = nil
-        ns.char.focus, ns.char.cleanup, ns.char.explore = nil, nil, nil
+        ns.char.focus, ns.char.cleanup, ns.char.explore, ns.char.farm = nil, nil, nil, nil
         ns.Print("Completionist mode on: every quest in a zone, then the next zone. Dangerous quests wait until they are safer.")
     else
         ns.Print("Completionist mode off. Back to leveling.")
