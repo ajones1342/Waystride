@@ -1,6 +1,6 @@
 -- GearPanel: the gear window. One row per slot with what you wear, its rating, and
 -- the best upgrade in your bags with an Equip button. Spec and auto-equip are picked
--- at the top. Open with the armor button on the step list, /ws gear, or settings.
+-- at the top. Open with the step list's menu, /ws gear, or settings.
 -- The ratings and the equipping itself live in Gear.lua.
 
 local _, ns = ...

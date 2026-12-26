@@ -100,7 +100,7 @@ function Fo.Find(text)
     return nil
 end
 
--- The menu from the header button: zones with what they offer, each with its
+-- The menu from the mode text in the header: zones with what they offer, each with its
 -- quests to pick one.
 function Fo.OpenMenu(owner)
     local zones = Fo.Zones()

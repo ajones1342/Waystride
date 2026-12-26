@@ -227,7 +227,7 @@ local function renderLegacy()
         lines[#lines + 1] = string.format("|cffaaaaaa%s: %d of %d left%s|r", z.name, z.missing, z.total,
             z.min and string.format(" (level %d-%d)", z.min, z.max) or "")
     end
-    if #zs > 8 then lines[#lines + 1] = "|cffaaaaaa/ws explore list shows every zone; the header's focus button picks one.|r" end
+    if #zs > 8 then lines[#lines + 1] = "|cffaaaaaa/ws explore list shows every zone; clicking the mode on the step list picks one.|r" end
     if not L.ForeverAPI() then
         lines[#lines + 1] = "\nInstall Legacy Forever to see challenge objectives on the map; Waystride then adds nearby exploration to your route."
     end
@@ -451,7 +451,7 @@ local function renderFocus()
             rec and (rec.name .. " in ") or "", tostring(Fo.Name()))
     else
         lines[#lines + 1] = "Base the route on one zone, or one quest and its zone, for a change of pace. "
-            .. "Pick from the header's focus button, or /ws focus <zone or quest>."
+            .. "Click the mode on the step list, or /ws focus <zone or quest>."
     end
     lines[#lines + 1] = ""
     lines[#lines + 1] = "|cffffd100Zones with quests for you now|r"

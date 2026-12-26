@@ -2724,6 +2724,26 @@ end
     local before = moves; put(great); ns.Fire("BAG_UPDATE_DELAYED"); check(moves == before, "and stops there")
     ns.UI.GearBadge(); check(worn[18] == gun and ns.UI.gearUpgrades == 1, "the button counts the upgrade left (chest): " .. tostring(ns.UI.gearUpgrades))
     GP.frame.IsShown = nil
+
+    -- The header: short text, and one menu for everything else
+    local head = ns.UI.HeaderText()
+    check(not head:find("Waystride", 1, true) and not head:find("Normal", 1, true) and #head > 10, "header names only the mode: " .. head)
+    local paused, getMode = ns.IsPaused, ns.GetMode
+    ns.IsPaused = function() return true end; ns.GetMode = function() return "hardcore" end
+    head = ns.UI.HeaderText()
+    check(head:find("Paused", 1, true) and head:find("Paused", 1, true) < (head:find("Hardcore", 1, true) or 0), "paused and hardcore show, paused first: " .. head)
+    ns.IsPaused, ns.GetMode = paused, getMode
+    local menu, oldMenu = {}, MenuUtil
+    local rootNode = { CreateTitle = function() end, CreateDivider = function() end, CreateButton = function(_, text, fn) menu[#menu + 1] = { text = text, fn = fn } end }
+    MenuUtil = { CreateContextMenu = function(_, gen) menu = {}; gen(nil, rootNode) end }
+    local function pick(word) for _, m in ipairs(menu) do if m.text:find(word, 1, true) then return m end end end
+    ns.UI.OpenMenu({})
+    for _, word in ipairs({ "Mode and focus", "Replan", "urn-in run", "Gear", "Info", "upcoming steps", "Settings" }) do check(pick(word) ~= nil, "menu has " .. word) end
+    check(pick("Gear").text:find("1 upgrade)", 1, true), "menu counts upgrades: " .. pick("Gear").text)
+    local was = ns.profile.collapsed
+    pick("upcoming steps").fn(); check(ns.profile.collapsed == not was, "menu hides the upcoming steps")
+    ns.UI.OpenMenu({}); pick("upcoming steps").fn(); check((ns.profile.collapsed or false) == (was or false), "and shows them again")
+    MenuUtil = oldMenu
     said = {}; ns.HandleCommand("gear equip quest"); check(ns.profile.autoEquip == "quest", "/ws gear equip quest")
     ns.HandleCommand("gear nonsense"); check(said[#said]:find("combat", 1, true) ~= nil, "a wrong spec lists the choices")
 

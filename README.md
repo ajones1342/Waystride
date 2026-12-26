@@ -53,7 +53,9 @@ The top of the step list is a card for the current step: what to do, who gives o
 
 Steps name the quest giver and turn-in NPC or object, for example "Accept: Cutting Teeth from Gornek". Quests that start from an item are planned once that item is in your bags, as "Use [item] to accept".
 
-The gear button opens the settings window. You can also open it with `/ws config`, by left-clicking Waystride in the minimap's AddOns menu, or from Options > AddOns. Settings cover mode, arrow, how many upcoming steps to show (0 to 12), planning horizon, the level limits for each mode, elite and dungeon quests, and your starting pace. Shift-click the + and - buttons to change a number in bigger steps.
+The bar at the top shows the route mode, the route's time, a pause button and a menu button. Click the mode to change it or to base the route on a zone or quest. The menu has replan, turn-in run, gear, info, hiding the upcoming steps, and settings.
+
+Right-click the menu button to open the settings window. You can also open it with `/ws config`, by left-clicking Waystride in the minimap's AddOns menu, or from Options > AddOns. Settings cover mode, arrow, how many upcoming steps to show (0 to 12), planning horizon, the level limits for each mode, elite and dungeon quests, and your starting pace. Shift-click the + and - buttons to change a number in bigger steps.
 
 ### Profiles
 
@@ -83,7 +85,7 @@ Every quest gets a danger score from 0 to 100, shown on the current step ("Dange
 - Quest types that kill careful players: escorts, ambushes, waves, timed defenses
 - What your account has lived through: near-deaths (below 30% health) and deaths on that quest or nearby
 
-The planner trades XP per minute against danger with a setting per mode: "Danger cost" is 20% in normal mode and 70% in hardcore by default. Walking through zones well above your level costs extra time in the travel graph (four times as much in hardcore), so routes go around or fly over them. The `i` button opens the Why tab with every reason behind the current step's score, and `/ws danger <questId>` prints any quest's score.
+The planner trades XP per minute against danger with a setting per mode: "Danger cost" is 20% in normal mode and 70% in hardcore by default. Walking through zones well above your level costs extra time in the travel graph (four times as much in hardcore), so routes go around or fly over them. The info window (`/ws info`) opens the Why tab with every reason behind the current step's score, and `/ws danger <questId>` prints any quest's score.
 
 When health or mana is low before a fight, the step card says "Rest first". In hardcore it also shows whether your Hearthstone is ready.
 
@@ -141,7 +143,7 @@ Friendly NPCs you only talk to no longer count as dangerous mobs: the level 60 G
 
 ## Focus: a change of pace
 
-Sometimes you want to go somewhere new for a while. The focus button in the header (left of pause) opens a menu: the zones with quests for you right now, best first, each with how many quests and roughly how much XP, and under each zone its quests. Pick a zone to base the route on it, or pick a quest to do it first and build the rest of the route around its zone. "This zone" focuses where you stand, and "Clear focus" goes back to normal planning. Each zone also has "Clean up <zone>", and below the zone list are "Clean up a zone" (every zone, grey ones like Elwynn Forest included, with checkboxes for elite and for dungeon/raid quests) and "Explore a zone". Focus, cleanup and exploration replace each other; only one is on at a time. The header shows "Focus: Hillsbrad Foothills" while it is on.
+Sometimes you want to go somewhere new for a while. Clicking the mode at the top of the step list opens a menu: the zones with quests for you right now, best first, each with how many quests and roughly how much XP, and under each zone its quests. Pick a zone to base the route on it, or pick a quest to do it first and build the rest of the route around its zone. "This zone" focuses where you stand, and "Clear focus" goes back to normal planning. Each zone also has "Clean up <zone>", and below the zone list are "Clean up a zone" (every zone, grey ones like Elwynn Forest included, with checkboxes for elite and for dungeon/raid quests) and "Explore a zone". Focus, cleanup and exploration replace each other; only one is on at a time. The header shows "Focus: Hillsbrad Foothills" while it is on.
 
 While a focus is on, quests elsewhere wait, even ones in your log. Training and vendor stops still come along. When the zone has nothing left for you at your level, the focus clears itself and says so. The Focus tab in the info window lists the zones too, and `/ws focus hillsbrad`, `/ws focus here`, `/ws focus <quest name or ID>` and `/ws focus off` do the same from chat. A focus lasts across sessions until you clear it.
 
@@ -157,7 +159,7 @@ The Cleanup tab shows the zone's progress (for example "Westfall: 12 of 55 quest
 
 ## Main quests mode
 
-The route has three modes, set per character: Leveling (the default, fastest XP), Main quests and Completionist. Pick one from the mode and focus button on the step list, or with "Route mode" in settings. Hardcore is a separate switch and works with all three.
+The route has three modes, set per character: Leveling (the default, fastest XP), Main quests and Completionist. Click the mode at the top of the step list to pick one, or with "Route mode" in settings. Hardcore is a separate switch and works with all three.
 
 In Main quests mode the main quests set the route and side quests fill the gaps. The game's quest data does not mark main quests, so Waystride counts a quest as main when it:
 
@@ -175,7 +177,7 @@ Elite and dungeon quests follow their own settings, and a zone's biggest quests 
 
 ## Completionist mode
 
-Off by default, per character. Turn it on with "Route mode" in settings, from the mode and focus button, or with `/ws completionist on`. Waystride then finishes one zone at a time: every quest there this character can do, grey ones included, and every area of its map, in one route. When nothing is left there for now it picks the next zone by itself. It is slower than normal leveling, and leaves nothing behind. It starts in the zone you are standing in, unless there are older zones to catch up on.
+Off by default, per character. Turn it on with "Route mode" in settings, by clicking the mode on the step list, or with `/ws completionist on`. Waystride then finishes one zone at a time: every quest there this character can do, grey ones included, and every area of its map, in one route. When nothing is left there for now it picks the next zone by itself. It is slower than normal leveling, and leaves nothing behind. It starts in the zone you are standing in, unless there are older zones to catch up on.
 
 **Zone order.** Pick it with "Completionist: zone order" in settings, in the focus menu while the mode is on, or with `/ws completionist history`, `level` or `near` (these also turn the mode on).
 
@@ -287,7 +289,7 @@ Extra stops (training, learning, restocks) only join the route when they add 7 m
 
 ## Info window
 
-The `i` button on the step list, or `/ws info`, opens five tabs: Why (the current step's XP, time, chain value, upgrade and danger reasons), Dungeons, Forecast (time to your next level, where you will ding, rested XP, how accurate the route's estimates have been, your pace), Group and Log.
+Info in the step list's menu, or `/ws info`, opens five tabs: Why (the current step's XP, time, chain value, upgrade and danger reasons), Dungeons, Forecast (time to your next level, where you will ding, rested XP, how accurate the route's estimates have been, your pace), Group and Log.
 
 ## Auto questing
 
@@ -301,7 +303,7 @@ It hands in completed quests, but never when handing in costs gold. When there a
 
 Waystride rates gear by what its stats are worth to your spec while leveling: one point is about one point of your main stat. The rating shows on item tooltips with the difference to what you wear, and decides quest rewards, the "Gear upgrade" note and the vendor upgrade list. The spec is the talent tree with the most points, or your class's usual leveling spec until then; choose another in settings or with `/ws gear <spec>`.
 
-The armor button on the step list (or `/ws gear`) opens the gear window; the number on it counts the upgrades in your bags. Each slot shows what you wear, its rating, and the best upgrade you carry with an Equip button. Hover an icon to see which stats make up the rating. "Equip upgrades" puts on every soulbound upgrade at once. An item that would bind to you has its own Equip button, and the game asks before binding. The spec and auto-equip are picked at the top.
+Gear in the step list's menu (or `/ws gear`) opens the gear window; the green number on the menu button counts the upgrades in your bags. Each slot shows what you wear, its rating, and the best upgrade you carry with an Equip button. Hover an icon to see which stats make up the rating. "Equip upgrades" puts on every soulbound upgrade at once. An item that would bind to you has its own Equip button, and the game asks before binding. The spec and auto-equip are picked at the top.
 
 The weights are estimates for solo leveling, not simulation results. Weapons are weighed as a pair, so a two-hander has to beat main hand and off hand together. Procs, "Use:" effects, set bonuses, enchants and weapon speed are not counted. While the game has no stats for an item yet, item level decides (3 or more levels is an upgrade).
 
@@ -309,7 +311,7 @@ Auto-equip is off by default. "Quest rewards" puts on better gear that quests ga
 
 ## Turn-in run
 
-The ? button on the step list (or `/ws turnin`) plans the fastest trip to hand in every completed quest in your log, using flights, rides and your Hearthstone. It ends by itself when everything is handed in. Press it again to stop early.
+Turn-in run in the step list's menu (or `/ws turnin`) plans the fastest trip to hand in every completed quest in your log, using flights, rides and your Hearthstone. It ends by itself when everything is handed in. Pick it again to stop early.
 
 ## Quest item button
 
@@ -391,7 +393,7 @@ Recorded data overrides QuestieDB for the same quest. Forever quests missing fro
 | `/ws gear list` | The same in chat |
 | `/ws gear <spec>` or `/ws gear auto` | Rate gear for a spec, or go by your talents |
 | `/ws gear equip off`, `quest` or `all`, `/ws gear reset` | Auto-equip; allow items you took off again |
-| `/ws replan` (or the circular arrow button in the header) | Rebuild now |
+| `/ws replan` (or Replan in the step list's menu) | Rebuild now |
 | `/ws skip <questId>`, `/ws unskip <questId>` or `/ws unskip all` | Skip or restore a quest |
 | `/ws why <questId>` | Explain why a quest is or is not in the route |
 | `/ws harvest` | Show harvested data totals |

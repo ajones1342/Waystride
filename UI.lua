@@ -7,7 +7,7 @@ if ns.disabled then return end
 local UI = {}
 ns.UI = UI
 
-local WIDTH = 380
+local WIDTH = 360
 local MAX_NEXT = 12
 local MAX_OBJECTIVES = 6
 local PAD = 10
@@ -104,116 +104,69 @@ logo:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 
 local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 title:SetPoint("LEFT", logo, "RIGHT", 6, 0)
+title:SetJustifyH("LEFT")
+if title.SetWordWrap then title:SetWordWrap(false) end
 title:SetText("Waystride")
 
-local gear = CreateFrame("Button", nil, f)
-gear:SetSize(16, 16)
-gear:SetPoint("TOPRIGHT", -8, -6)
-gear:SetNormalTexture("Interface\\Buttons\\UI-OptionsButton")
-gear:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
-gear:SetScript("OnClick", function() if ns.Settings then ns.Settings.Toggle() end end)
-gear:SetScript("OnEnter", function(self)
-    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-    GameTooltip:AddLine("Waystride settings")
-    GameTooltip:Show()
-end)
-gear:SetScript("OnLeave", function() GameTooltip:Hide() end)
-
--- Info window.
-local info = CreateFrame("Button", nil, f)
-info:SetSize(16, 16)
-info:SetPoint("RIGHT", gear, "LEFT", -4, 0)
-info:SetNormalTexture("Interface\\Common\\help-i")
-local infoTex = info:GetNormalTexture()
-if infoTex then infoTex:SetTexCoord(0.2, 0.8, 0.2, 0.8) end
-info:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
-info:SetScript("OnClick", function() if ns.Panels then ns.Panels.Toggle() end end)
-info:SetScript("OnEnter", function(self)
-    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-    GameTooltip:AddLine("Why this step, dungeons, forecast, group and log")
-    GameTooltip:Show()
-end)
-info:SetScript("OnLeave", function() GameTooltip:Hide() end)
-
-local collapse = CreateFrame("Button", nil, f)
-collapse:SetSize(16, 16)
-collapse:SetPoint("RIGHT", info, "LEFT", -4, 0)
-collapse:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
-local function collapseArt()
-    local up = ns.profile and ns.profile.collapsed
-    collapse:SetNormalTexture(up and "Interface\\Buttons\\UI-PlusButton-Up" or "Interface\\Buttons\\UI-MinusButton-Up")
-end
-collapse:SetScript("OnClick", function()
-    ns.profile.collapsed = not ns.profile.collapsed
-    UI.Refresh()
-end)
-collapse:SetScript("OnEnter", function(self)
-    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-    GameTooltip:AddLine(ns.profile.collapsed and "Show upcoming steps" or "Hide upcoming steps")
-    GameTooltip:Show()
-end)
-collapse:SetScript("OnLeave", function() GameTooltip:Hide() end)
-
--- Turn-in run toggle.
-local turnin = CreateFrame("Button", nil, f)
-turnin:SetSize(16, 16)
-turnin:SetPoint("RIGHT", collapse, "LEFT", -4, 0)
-turnin:SetNormalTexture("Interface\\GossipFrame\\ActiveQuestIcon")
-turnin:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
-turnin:SetScript("OnClick", function()
-    if ns.Planner.turnIn then ns.Planner.StopTurnIn() else ns.Planner.StartTurnIn() end
-end)
-turnin:SetScript("OnEnter", function(self)
-    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-    GameTooltip:AddLine(ns.Planner.turnIn and "Stop the turn-in run" or "Turn-in run")
-    GameTooltip:AddLine("Plan the fastest trip to hand in every completed quest in your log.", 1, 1, 1, true)
-    GameTooltip:Show()
-end)
-turnin:SetScript("OnLeave", function() GameTooltip:Hide() end)
-
--- Replan: rebuild the route from scratch, from where you stand.
--- Focus: base the route on a zone or a quest (opens a menu).
-local focusBtn = CreateFrame("Button", nil, f)
-focusBtn:SetSize(16, 16)
-focusBtn:SetNormalTexture("Interface\\Minimap\\Tracking\\None")
-focusBtn:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
-focusBtn:SetScript("OnClick", function(self) ns.Focus.OpenMenu(self) end)
-focusBtn:SetScript("OnEnter", function(self)
-    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-    GameTooltip:AddLine("Mode and focus")
-    GameTooltip:AddLine("Mode: " .. ns.Main.STYLE_NAMES[ns.Main.Style()], 1, 0.82, 0)
-    GameTooltip:AddLine("Pick the route mode (leveling, main quests or completionist), or base the route on a zone, or on one quest and its zone, for a change of pace. "
-        .. "Quests elsewhere wait until you clear it.", 1, 1, 1, true)
-    local cur = ns.Focus.Name()
-    if cur then GameTooltip:AddLine("Now: " .. cur, 1, 0.82, 0) end
-    GameTooltip:Show()
-end)
-focusBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
-
--- Gear window, with the number of upgrades in your bags.
-local armor = CreateFrame("Button", nil, f)
-armor:SetSize(16, 16)
-armor:SetNormalTexture("Interface\\Icons\\INV_Chest_Chain")
-armor:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
-local armorCount = armor:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
-armorCount:SetPoint("BOTTOMRIGHT", 4, -4)
-armorCount:SetTextColor(0.3, 1, 0.4)
-armor:SetScript("OnClick", function() ns.GearPanel.Toggle() end)
-armor:SetScript("OnEnter", function(self)
-    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-    GameTooltip:AddLine("Gear")
-    local n = UI.gearUpgrades or 0
-    GameTooltip:AddLine(n > 0 and string.format("%d upgrade%s in your bags.", n, n == 1 and "" or "s")
-        or "What you wear, rated for your spec, and upgrades in your bags.", 1, 1, 1, true)
-    GameTooltip:Show()
-end)
-armor:SetScript("OnLeave", function() GameTooltip:Hide() end)
+-- Everything that is not needed at a glance sits behind one button.
+local menuBtn = CreateFrame("Button", nil, f)
+menuBtn:SetSize(16, 16)
+menuBtn:SetPoint("TOPRIGHT", -8, -6)
+menuBtn:SetNormalTexture("Interface\\Buttons\\UI-OptionsButton")
+menuBtn:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
+menuBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+-- The number of gear upgrades in your bags.
+local badge = menuBtn:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+badge:SetPoint("BOTTOMRIGHT", 4, -4)
+badge:SetTextColor(0.3, 1, 0.4)
 function UI.GearBadge()
     local n = 0
     for _, u in pairs(ns.Gear.Upgrades()) do if not u.left then n = n + 1 end end
     UI.gearUpgrades = n
-    armorCount:SetText(n > 0 and n or "")
+    badge:SetText(n > 0 and n or "")
 end
+
+local function replanNow()
+    ns.State.RefreshAll()
+    ns.Planner.fresh = true
+    ns.Planner.Replan(false, false)
+    ns.Print("Replanning from here.")
+end
+
+function UI.OpenMenu(owner)
+    if not (MenuUtil and MenuUtil.CreateContextMenu) then ns.Settings.Toggle() return end
+    MenuUtil.CreateContextMenu(owner, function(_, root)
+        root:CreateTitle("Waystride")
+        -- A moment later, so this menu is closed before the next one opens.
+        root:CreateButton("Mode and focus...", function() C_Timer.After(0, function() ns.Focus.OpenMenu(owner) end) end)
+        root:CreateButton("Replan from here", replanNow)
+        root:CreateButton(ns.Planner.turnIn and "|cff66dd66Stop the turn-in run|r" or "Turn-in run (hand in every completed quest)", function()
+            if ns.Planner.turnIn then ns.Planner.StopTurnIn() else ns.Planner.StartTurnIn() end
+        end)
+        root:CreateDivider()
+        local n = UI.gearUpgrades or 0
+        root:CreateButton(n > 0 and string.format("Gear  |cff4dff66(%d upgrade%s)|r", n, n == 1 and "" or "s") or "Gear", function() ns.GearPanel.Toggle() end)
+        root:CreateButton("Info (why this step, dungeons, forecast)", function() ns.Panels.Toggle() end)
+        root:CreateDivider()
+        root:CreateButton(ns.profile.collapsed and "Show upcoming steps" or "Hide upcoming steps", function()
+            ns.profile.collapsed = not ns.profile.collapsed
+            UI.Refresh()
+        end)
+        root:CreateButton("Settings", function() ns.Settings.Toggle() end)
+    end)
+end
+menuBtn:SetScript("OnClick", function(self, button)
+    if button == "RightButton" then ns.Settings.Toggle() else UI.OpenMenu(self) end
+end)
+menuBtn:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+    GameTooltip:AddLine("Waystride menu")
+    GameTooltip:AddLine("Replan, turn-in run, gear, info and settings. Right-click opens settings.", 1, 1, 1, true)
+    local n = UI.gearUpgrades or 0
+    if n > 0 then GameTooltip:AddLine(string.format("%d gear upgrade%s in your bags.", n, n == 1 and "" or "s"), 0.3, 1, 0.4) end
+    GameTooltip:Show()
+end)
+menuBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
 -- Pause: turn the guidance off for a while (arrow, auto actions, prompts).
 local pause = CreateFrame("Button", nil, f)
@@ -237,30 +190,33 @@ pause:SetScript("OnEnter", function(self)
 end)
 pause:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
-local replan = CreateFrame("Button", nil, f)
-replan:SetSize(16, 16)
-replan:SetPoint("RIGHT", turnin, "LEFT", -4, 0)
-pause:SetPoint("RIGHT", replan, "LEFT", -4, 0)
-focusBtn:SetPoint("RIGHT", pause, "LEFT", -4, 0)
-armor:SetPoint("RIGHT", focusBtn, "LEFT", -4, 0)
-replan:SetNormalTexture("Interface\\Buttons\\UI-RefreshButton")
-replan:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
-replan:SetScript("OnClick", function()
-    ns.State.RefreshAll()
-    ns.Planner.fresh = true
-    ns.Planner.Replan(false, false)
-    ns.Print("Replanning from here.")
-end)
-replan:SetScript("OnEnter", function(self)
-    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-    GameTooltip:AddLine("Replan")
-    GameTooltip:AddLine("Rebuild the route from scratch, from where you are now.", 1, 1, 1, true)
-    GameTooltip:Show()
-end)
-replan:SetScript("OnLeave", function() GameTooltip:Hide() end)
+pause:SetPoint("RIGHT", menuBtn, "LEFT", -6, 0)
 
 local summary = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-summary:SetPoint("RIGHT", armor, "LEFT", -6, 0)
+summary:SetPoint("RIGHT", pause, "LEFT", -8, 0)
+title:SetPoint("RIGHT", summary, "LEFT", -8, 0) -- long text is cut off, never drawn over the buttons
+
+-- The mode text is a button too: it opens the mode and focus menu. It covers most
+-- of the header, so it also passes drags on to the window.
+local modeBtn = CreateFrame("Button", nil, f)
+modeBtn:SetPoint("TOPLEFT", 4, -4)
+modeBtn:SetPoint("RIGHT", summary, "LEFT", -4, 0)
+modeBtn:SetHeight(21)
+modeBtn:SetHighlightTexture("Interface\\Buttons\\WHITE8x8", "ADD")
+local modeHl = modeBtn:GetHighlightTexture()
+if modeHl then modeHl:SetVertexColor(0.3, 0.5, 0.7, 0.25) end
+modeBtn:RegisterForDrag("LeftButton")
+modeBtn:SetScript("OnDragStart", function() f:StartMoving() end)
+modeBtn:SetScript("OnDragStop", function() f:GetScript("OnDragStop")(f) end)
+modeBtn:SetScript("OnClick", function(self) ns.Focus.OpenMenu(self) end)
+modeBtn:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+    GameTooltip:AddLine("Waystride")
+    GameTooltip:AddLine(UI.HeaderText(), 1, 1, 1, true)
+    GameTooltip:AddLine("Click to pick the route mode, or to base the route on a zone or a quest. Drag to move.", 1, 1, 1, true)
+    GameTooltip:Show()
+end)
+modeBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
 -- XP bar: your current XP, with the XP this route will earn shown ahead of it.
 local xpBar = CreateFrame("StatusBar", nil, f)
@@ -301,6 +257,9 @@ xpBar:SetScript("OnEnter", function(self)
         GameTooltip:AddLine(string.format("This route: +%d xp in about %s", plan.xp, (plan.seconds >= 3600)
             and string.format("%dh%02dm", plan.seconds / 3600, (plan.seconds % 3600) / 60)
             or string.format("%dm", math.ceil(plan.seconds / 60))), 0.5, 0.75, 1)
+        -- The quest route alone: a pet grind has its own line.
+        local secs, xp = plan.seconds - (plan.petSeconds or 0), plan.xp - (plan.petXP or 0)
+        if secs > 0 then GameTooltip:AddLine(string.format("About %.1fk xp per hour", xp / secs * 3.6), 0.5, 0.75, 1) end
     end
     GameTooltip:Show()
 end)
@@ -848,6 +807,34 @@ local function layoutCard(step)
     return h
 end
 
+-- What the route is doing, in as few words as possible.
+function UI.HeaderText()
+    local parts, plan = {}, ns.Planner.plan
+    local function add(color, name, done, total)
+        parts[#parts + 1] = "|cff" .. color .. name .. "|r" .. (total and string.format(" |cffaaaaaa%d/%d|r", done, total) or "")
+    end
+    if ns.IsPaused() then add("ffd040", "Paused") end
+    if ns.GetMode() == "hardcore" then add("ff5050", "Hardcore") end
+    local fixed = #parts
+    if ns.Planner.turnIn then add("4dff66", "Turn-in run") end
+    if ns.Cleanup and ns.Cleanup.Area() then
+        local c = plan and plan.cleanup
+        add("d8b0ff", "Cleanup", c and c.done, c and c.total)
+    end
+    if ns.Completionist and ns.Completionist.Active() then
+        local c = plan and plan.completionist and plan.completionist.area and plan.cleanup
+        add("d8b0ff", "Completionist", c and c.done, c and c.total)
+    end
+    if ns.Main and ns.Main.Active() then add("ffd100", "Main quests") end
+    if ns.Explore and ns.Explore.Zone() then
+        local e = plan and plan.explore
+        add("66ccff", "Exploring", e and e.total - e.left, e and e.total)
+    end
+    if ns.Focus and ns.Focus.Get() then add("9fe0ff", "Focus: " .. tostring(ns.Focus.Name())) end
+    if #parts == fixed then add("ffd100", "Leveling") end
+    return table.concat(parts, "  ")
+end
+
 function UI.Refresh()
     if not ns.profile.uiShown then f:Hide() return end
     if ns.profile.framePos and not f.positioned then
@@ -857,44 +844,22 @@ function UI.Refresh()
         f.positioned = true
     end
     f:Show()
-    local mode = ns.GetMode() == "hardcore" and "|cffff5050Hardcore|r" or "|cffaaaaaaNormal|r"
-    if ns.Planner.turnIn then mode = mode .. "  |cff4dff66Turn-in run|r" end
-    local cplan = ns.Planner.plan
-    if ns.Cleanup and ns.Cleanup.Area() then
-        local c = cplan and cplan.cleanup
-        mode = mode .. "  |cffd8b0ffCleanup|r" .. (c and string.format(" |cffaaaaaa%d/%d|r", c.done, c.total) or "")
-    end
-    if ns.Completionist and ns.Completionist.Active() then
-        local c = cplan and cplan.completionist and cplan.completionist.area and cplan.cleanup
-        mode = mode .. "  |cffd8b0ffCompletionist|r" .. (c and string.format(" |cffaaaaaa%d/%d|r", c.done, c.total) or "")
-    end
-    if ns.Main and ns.Main.Active() then mode = mode .. "  |cffffd100Main quests|r" end
-    if ns.Explore and ns.Explore.Zone() then
-        local e = cplan and cplan.explore
-        mode = mode .. "  |cff66ccffExploring|r" .. (e and string.format(" |cffaaaaaa%d/%d|r", e.total - e.left, e.total) or "")
-    end
-    if ns.IsPaused() then mode = mode .. "  |cffffd040Paused|r" end
-    if ns.Focus and ns.Focus.Get() then mode = mode .. "  |cff9fe0ffFocus: " .. tostring(ns.Focus.Name()) .. "|r" end
-    title:SetText("Waystride  " .. mode)
+    title:SetText(UI.HeaderText())
     pauseArt()
     -- Paused: the route stays visible but dimmed.
     card:SetAlpha(ns.IsPaused() and 0.55 or 1)
-    turnin:SetAlpha(ns.Planner.turnIn and 1 or 0.55)
 
     local plan = ns.Planner.plan
     local steps = plan and plan.steps or {}
     local current = steps[1]
     local height = 37
-    collapseArt()
     updateXpBar()
 
     if current then
         -- The pet grind has its own time on its card; the header is the quest route.
         local secs = plan.seconds - (plan.petSeconds or 0)
-        local xp = plan.xp - (plan.petXP or 0)
-        local perHour = secs > 0 and xp / secs * 3600 or 0
-        -- With the kills panel on, route time and XP/hour live there.
-        summary:SetText(ns.profile.killsPanel and "" or string.format("%s  ~%dk xp/h", fmtTime(secs), perHour / 1000))
+        -- With the kills panel on, the route time lives there. XP per hour is on the XP bar's tooltip.
+        summary:SetText(ns.profile.killsPanel and "" or fmtTime(secs))
         card:Show()
         height = height + layoutCard(current) + 6
     else
