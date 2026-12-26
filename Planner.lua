@@ -84,9 +84,19 @@ local function makeStops(rec, level)
     if finish then
         stops[#stops + 1] = { quest = rec.id, kind = "turnin", point = finish, work = 5 + orphanWork }
     end
+    -- Lead-in quests are gone once you take the quest they lead to: accept this one
+    -- before its follow-up, and hand a breadcrumb in before its target.
+    if stops[1] and stops[1].kind == "pickup" then stops[1].before = rec.next end
+    if finish and #stops > 0 then stops[#stops].before = rec.breadcrumbFor end
     return stops
 end
 P.StopsFor = makeStops
+
+-- Quests' order: must pickup b wait for stop a of another quest?
+local function waitsFor(b, a)
+    if b.kind ~= "pickup" or a.quest == b.quest then return false end
+    return a.before == b.quest or (a.kind == "turnin" and b.after ~= nil and b.after[a.quest] == true)
+end
 
 -- "Anywhere" stops (using a quest item) cost no travel and leave you where you were.
 local function routeTime(route, from, level)
@@ -163,27 +173,30 @@ local function posOf(route, quest, kind)
     return nil
 end
 
--- Earliest legal slot for a pickup that must follow other quests' turn-ins.
-local function afterPos(route, after)
-    local minPos = 1
-    if after then
-        for q in pairs(after) do
-            local p = posOf(route, q, "turnin")
-            if p and p + 1 > minPos then minPos = p + 1 end
-        end
+-- Earliest legal slot for a pickup that must follow other quests' stops.
+local function afterPos(route, stop)
+    if stop and stop.kind == "pickup" then
+        for i = #route, 1, -1 do if waitsFor(stop, route[i]) then return i + 1 end end
     end
-    return minPos
+    return 1
 end
 
 -- Insert all of a quest's stops greedily in order. Returns new route and added time.
 local function tryInsert(route, stops, from, level)
     local r = {}
     for i = 1, #route do r[i] = route[i] end
-    local minPos = afterPos(r, stops[1] and stops[1].after)
+    local minPos = afterPos(r, stops[1])
     local added = 0
-    for _, stop in ipairs(stops) do
+    -- A lead-in goes ahead of the quest it leads to, with all stops up to that one.
+    local lead, limit = 0, nil
+    for i, stop in ipairs(stops) do
+        local p = stop.before and posOf(r, stop.before, "pickup")
+        if p then lead, limit = i, math.min(limit or p, p) end
+    end
+    for i, stop in ipairs(stops) do
         local bestPos, bestD = nil, math.huge
-        for pos = minPos, #r + 1 do
+        -- Each stop placed before the limit moves it back by one.
+        for pos = minPos, i <= lead and math.max(minPos, limit + i - 1) or #r + 1 do
             local d = insertDelta(r, pos, stop, from, level)
             if d < bestD then bestPos, bestD = pos, d end
         end
@@ -203,17 +216,11 @@ local function bounds(route, i)
     for j = i - 1, 1, -1 do if route[j].quest == q then lo = j + 1 break end end
     for j = i + 1, #route do if route[j].quest == q then hi = j - 1 break end end
     -- Cross-quest order: a follow-up's pickup stays after its prerequisite's turn-in.
-    if stop.after then
-        for pre in pairs(stop.after) do
-            local p = posOf(route, pre, "turnin")
-            if p and p < i and p + 1 > lo then lo = p + 1 end
-        end
+    if stop.kind == "pickup" then
+        for j = i - 1, lo, -1 do if waitsFor(stop, route[j]) then lo = j + 1 break end end
     end
-    if stop.kind == "turnin" then
-        for j = i + 1, #route do
-            local other = route[j]
-            if other.kind == "pickup" and other.after and other.after[q] and j - 1 < hi then hi = j - 1 end
-        end
+    if stop.kind == "turnin" or stop.before then
+        for j = i + 1, hi do if waitsFor(route[j], stop) then hi = j - 1 break end end
     end
     return lo, hi
 end
@@ -267,7 +274,7 @@ end
 -- Must a stay ahead of b?
 local function comesFirst(a, b)
     if a.quest == b.quest and a.quest and a.quest > 0 then return true end
-    return a.kind == "turnin" and b.after ~= nil and b.after[a.quest] == true
+    return waitsFor(b, a)
 end
 
 -- Shortest order for the stops, from the entry point to the exit point (either may be
@@ -1202,6 +1209,11 @@ function P.FocusClass(steps)
                     end
                 end
             end
+            -- A lead-in that stays behind holds the quest it leads to.
+            if st.before and isClass[st.before] and not isClass[st.quest] then
+                isClass[st.before] = false
+                changed = true
+            end
         end
     end
     local front, rest = {}, {}
@@ -1436,12 +1448,12 @@ function P.BuildShared(leader)
         for _, stop in ipairs(stopsOf[id]) do
             if not placed[stop] then
                 local lo, hi = 1, #route + 1
-                if stop.kind == "pickup" then lo = afterPos(route, stop.after) end
+                lo = afterPos(route, stop)
                 for i, other in ipairs(route) do
                     if other.quest == id then
                         if other.kind == "pickup" or stop.kind == "turnin" then lo = math.max(lo, i + 1)
                         elseif stop.kind == "pickup" or other.kind == "turnin" then hi = math.min(hi, i) end
-                    elseif stop.kind == "turnin" and other.kind == "pickup" and other.after and other.after[id] then
+                    elseif waitsFor(other, stop) then
                         hi = math.min(hi, i)
                     end
                 end

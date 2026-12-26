@@ -3153,5 +3153,23 @@ end)()
     StaticPopupDialogs, StaticPopup_Show, ns.profile.partySync, Pt.members = keep.popups, keep.show, keep.sync, {}
 end)()
 
+-- Lead-in quests come before the quest they lead to -------------------------------------
+;(function()
+    local P, keep = ns.Planner, { plan = ns.Planner.plan, active = ns.State.active, count = ns.State.activeCount }
+    ns.State.active, ns.State.activeCount = {}, 0
+    for _, c in ipairs({ { 13, 8 }, { 8, 13 }, { 13, 11 }, { 7, 13 } }) do
+        for _, field in ipairs({ "next", "breadcrumbFor" }) do
+            ns.Data.Invalidate(); ns.Data.Get(c[1])[field] = c[2]
+            P.forget = true; P.Replan(true)
+            local at = {}
+            for i, st in ipairs(P.plan.steps) do if st.quest == c[1] or st.quest == c[2] then at[st.quest .. st.kind] = i end end
+            local first, second = at[c[1] .. (field == "next" and "pickup" or "turnin")], at[c[2] .. "pickup"]
+            check(second and (not first or first < second), "lead-in: " .. c[1] .. " before " .. c[2] .. " (" .. field .. "): " .. tostring(first) .. "/" .. tostring(second))
+        end
+    end
+    ns.Data.Invalidate()
+    P.plan, ns.State.active, ns.State.activeCount = keep.plan, keep.active, keep.count
+end)()
+
 print(string.format("\n%d passed, %d failed", passes, failures))
 os.exit(failures == 0 and 0 or 1)
