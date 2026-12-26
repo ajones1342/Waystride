@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Pace window (`/ws pace` or the menu): measured XP per hour, time per level, time left to the level cap, and what you earned in each route mode. "Compare routes" shows what leveling and main quests mode would each give from here.
 - Hearthstone advice: a stop to set your Hearthstone at an inn on the way when that saves at least 5 minutes later. Change the limit in settings, 0 turns it off.
 - Quest log cleanup (`/ws questlog` or the menu): lists failed, grey and stuck quests with a Drop button each. Nothing is dropped without your click and a yes.
 - Route line: a line on the world map joins the numbered pins in route order. With Shortest Path Forever, pins and line carry on after the stops it draws.

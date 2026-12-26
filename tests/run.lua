@@ -209,7 +209,7 @@ function GetLibQuestieDB() return Lib end
 
 -- Load the addon ------------------------------------------------------------------
 local ns = {}
-local files = { "Core", "Util", "Geo", "Data/TravelData", "Data/Holidays", "Data/Explore", "State", "Harvester", "Data", "NpcIndex", "Holiday", "Filter", "Score", "Danger", "Defer", "Group", "Gear", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Hearth", "Gather", "OnTheWay", "Pet", "Cleanup", "Explore", "Focus", "Completionist", "MainQuests", "Planner", "Travel", "SPF", "Navigation", "UI", "KillsPanel", "GearPanel", "LogCleanup", "AutoQuest", "Offered", "ItemButton", "TargetButton", "Sounds", "MapPins", "Panels", "Share", "Addons", "Settings", "Commands" }
+local files = { "Core", "Util", "Geo", "Data/TravelData", "Data/Holidays", "Data/Explore", "State", "Harvester", "Data", "NpcIndex", "Holiday", "Filter", "Score", "Danger", "Defer", "Group", "Gear", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Hearth", "Gather", "OnTheWay", "Pet", "Cleanup", "Explore", "Focus", "Completionist", "MainQuests", "Planner", "Travel", "SPF", "Navigation", "UI", "KillsPanel", "GearPanel", "LogCleanup", "Pace", "PacePanel", "AutoQuest", "Offered", "ItemButton", "TargetButton", "Sounds", "MapPins", "Panels", "Share", "Addons", "Settings", "Commands" }
 for _, f in ipairs(files) do
     local chunk = assert(loadfile(f .. ".lua"))
     chunk("Waystride", ns)
@@ -2932,6 +2932,81 @@ end)()
     CreateFrame, UIParent, WorldMapFrame, ns.Nav.Provider = create, up, map, provider
     MP.pins, MP.lines, MP.first = {}, {}, nil
     P.plan, ns.Print, ns.char.hearth, ns.profile.hearthMinutes = keep.plan, keep.print, keep.hearth, keep.min
+end)()
+
+;(function() -- pace stats and mode comparison
+    local Pc, P = ns.Pace, ns.Planner
+    local keep = { xp = UnitXP, max = UnitXPMax, lvl = UnitLevel, time = time, get = GetTime, afk = UnitIsAFK, inst = IsInInstance, stats = ns.char.stats, seen = WaystrideDB.xpMax, plan = P.plan, level = ns.State.level }
+    local xp, max, level, clock, afk, inside = 100, 1000, 10, 5000, false, false
+    UnitXP, UnitXPMax, UnitLevel = function() return xp end, function() return max end, function() return level end
+    time, GetTime, UnitIsAFK, IsInInstance = function() return clock end, function() return clock end, function() return afk end, function() return inside end
+    ns.State.level, WaystrideDB.xpMax = 10, nil
+    local function play(minutes) for _ = 1, minutes * 12 do clock = clock + 5; Pc.Tick() end end
+    P.plan = { steps = {}, quests = {}, seconds = 3600, xp = 2000 }
+    Pc.Reset()
+    check(Pc.Levels()[1].part and Pc.Levels()[1].level == 10, "pace: a level joined halfway is marked")
+    local n, cap, basis = Pc.Estimate()
+    check(basis == "route" and math.abs(n - 900 / 2000 * 3600 / (P.Accuracy() and 1 / P.Accuracy() or 1)) < 1, "pace: before enough play the route's rate is used")
+    play(20); xp = 400; Pc.OnXP()
+    ns.Fire("QUEST_TURNED_IN", 1, 150)
+    local l = Pc.Levels()[1]
+    check(l.secs == 1200 and math.abs(l.perHour - 900) < 1 and l.quest == 0.5, "pace: time, xp per hour and quest share")
+    afk = true; play(10); afk = false
+    check(Pc.Session().secs == 1200, "pace: time away does not count")
+    clock = clock + 5000; Pc.Tick(); check(Pc.Levels()[1].secs == 1260, "pace: a long gap counts for a minute at most")
+    clock = clock - 60
+    -- Level up; the game may still report the old level at that moment
+    play(20); xp, max = 50, 1200; Pc.OnXP()
+    check(Pc.Levels()[1].level == 11 and Pc.Levels()[2].done, "pace: the bar starting over is a level-up")
+    level = 11; Pc.OnXP(); xp = 650; Pc.OnXP()
+    local by = {}; for _, e in ipairs(Pc.Levels()) do by[e.level] = e end
+    local st = ns.char.stats
+    check(st.levels[10].xp == 900 and st.levels[11].xp == 650, "pace: xp is split over the two levels: " .. st.levels[10].xp .. "/" .. st.levels[11].xp)
+    n, cap, basis = Pc.Estimate()
+    check(basis == "measured" and n and cap > n * 40, "pace: the estimate goes by your own play")
+    -- Needs per level: the classic numbers, scaled to what this account has seen
+    WaystrideDB.xpMax = nil
+    check(Pc.Need(1) == 400 and Pc.Need(10) == 7600 and Pc.Need(29) == 44300 and Pc.Need(30) == 47400 and Pc.Need(31) == 50800 and Pc.Need(59) == 209800, "pace: classic xp per level")
+    WaystrideDB.xpMax = { [20] = Pc.Need(20) / 2 }; check(Pc.Need(20) == 11600 and Pc.Need(30) == 23700, "pace: scaled when the game differs")
+    -- By mode, with the level taken out
+    local main, foc = ns.char.mainQuests, ns.char.focus
+    ns.char.stats.modes = { leveling = { secs = 3600, xp = 9500, norm = 3600 * 95 }, main = { secs = 3600, xp = 14500, norm = 3600 * 145 }, picked = { secs = 1800, xp = 100, norm = 1800 * 95 } }
+    local modes = Pc.ByMode()
+    check(#modes == 3 and math.abs(modes[1].versus - modes[2].versus) < 1e-6 and modes[1].versus > 0 and modes[3].versus < 0, "pace: modes played at different levels compare fairly")
+    ns.char.stats.modes.main, ns.char.stats.modes.picked = nil, nil; check(Pc.ByMode()[1].versus == nil, "pace: one mode alone compares with nothing")
+    ns.char.focus = { area = 14 }; check(Pc.Mode() == "picked", "pace: a focus counts apart"); ns.char.focus = nil
+    ns.char.mainQuests = true; check(Pc.Mode() == "main", "pace: main quests"); inside = true; check(Pc.Mode() == "dungeon", "pace: dungeons apart"); inside = false
+    ns.char.mainQuests, ns.char.focus = main, foc
+    clock = clock + 2000; check(Pc.Session().secs == 0, "pace: a break starts a new session")
+    ns.State.level, level, xp, max = 60, 60, 0, 1; Pc.Reset(); Pc.Tick(); check(Pc.Estimate() == nil, "pace: no estimate at the cap")
+    local isShown = WaystridePace and WaystridePace.IsShown
+    check(pcall(ns.HandleCommand, "pace") and pcall(ns.HandleCommand, "pace reset"), "pace: the command")
+    UnitXP, UnitXPMax, UnitLevel, time, GetTime, UnitIsAFK, IsInInstance = keep.xp, keep.max, keep.lvl, keep.time, keep.get, keep.afk, keep.inst
+    ns.State.level, WaystrideDB.xpMax = keep.level, keep.seen
+
+    -- Comparing plans both modes without touching the route or the mode
+    local spin = 0; while ns.Util.IsRunning("plan") and spin < 5000 do ns.Util.Step(); spin = spin + 1 end
+    refresh(); P.Replan(true)
+    local plan, was, forget = P.plan, ns.char.mainQuests, P.forget
+    ns.char.focus = { area = 215 }
+    local out
+    P.turnIn = true
+    check(P.Compare(function(o) out = o end) and not P.Compare(function() end), "compare: starts once")
+    P.Replan(false, true) -- asked for meanwhile
+    P.turnIn = false
+    local guard = 0
+    while not out and guard < 5000 do ns.Util.Step(); guard = guard + 1 end
+    check(out and out.leveling.quests > 0 and out.leveling.perHour > 0 and out.main, "compare: both modes have a result")
+    check(P.plan == plan and ns.char.mainQuests == was and ns.char.focus and P.trial == nil and P.forget == forget, "compare: route, mode and focus stay")
+    check(ns.Util.IsRunning("plan"), "compare: a replan asked for meanwhile runs next")
+    ns.char.focus = nil
+    guard = 0; while ns.Util.IsRunning("plan") and guard < 5000 do ns.Util.Step(); guard = guard + 1 end
+    check(ns.PacePanel.Describe(out.leveling):find("quest xp/h", 1, true) and ns.PacePanel.Describe({ quests = 0 }) == "no quests right now", "compare: described in words")
+    local build = P.Build; P.Build = function() error("boom") end; out = "none"
+    local errs, rep = 0, ns.ReportError; ns.ReportError = function() errs = errs + 1 end
+    P.Compare(function(o) out = o end); guard = 0; while ns.Util.IsRunning("plan") and guard < 50 do ns.Util.Step(); guard = guard + 1 end
+    check(out == nil and P.trial == nil and errs == 1, "compare: a failure is reported and leaves nothing behind"); P.Build, ns.ReportError = build, rep
+    P.plan, ns.char.stats = keep.plan, keep.stats
 end)()
 
 print(string.format("\n%d passed, %d failed", passes, failures))

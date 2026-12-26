@@ -153,6 +153,7 @@ function UI.OpenMenu(owner)
         local drop = 0
         for _, e in ipairs(ns.LogCleanup.List()) do if not e.inRoute then drop = drop + 1 end end
         root:CreateButton(drop > 0 and string.format("Quest log cleanup  (%d)", drop) or "Quest log cleanup", function() ns.LogCleanup.Toggle() end)
+        root:CreateButton("Pace (XP per hour, time to " .. (ns.State.maxLevel or 60) .. ")", function() ns.PacePanel.Toggle() end)
         root:CreateButton("Info (why this step, dungeons, forecast)", function() ns.Panels.Toggle() end)
         root:CreateDivider()
         root:CreateButton(ns.profile.collapsed and "Show upcoming steps" or "Hide upcoming steps", function()
@@ -168,7 +169,7 @@ end)
 menuBtn:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
     GameTooltip:AddLine("Waystride menu")
-    GameTooltip:AddLine("Replan, turn-in run, gear, quest log cleanup, info and settings. Right-click opens settings.", 1, 1, 1, true)
+    GameTooltip:AddLine("Replan, turn-in run, gear, quest log cleanup, pace, info and settings. Right-click opens settings.", 1, 1, 1, true)
     local n = UI.gearUpgrades or 0
     if n > 0 then GameTooltip:AddLine(string.format("%d gear upgrade%s in your bags.", n, n == 1 and "" or "s"), 0.3, 1, 0.4) end
     GameTooltip:Show()
@@ -268,6 +269,8 @@ xpBar:SetScript("OnEnter", function(self)
         local secs, xp = plan.seconds - (plan.petSeconds or 0), plan.xp - (plan.petXP or 0)
         if secs > 0 then GameTooltip:AddLine(string.format("About %.1fk xp per hour", xp / secs * 3.6), 0.5, 0.75, 1) end
     end
+    local real = ns.Pace.PerHour(ns.Pace.Session())
+    if real then GameTooltip:AddLine(string.format("You this session: %.1fk xp per hour (/ws pace)", real / 1000), 0.3, 1, 0.4) end
     GameTooltip:Show()
 end)
 xpBar:SetScript("OnLeave", function() GameTooltip:Hide() end)

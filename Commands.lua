@@ -40,6 +40,7 @@ local HELP = {
     "/ws auto on|off  accept and turn in quests automatically (hold Shift to skip once)",
     "/ws reward upgrade|value|ask  how to pick among quest rewards (upgrade: best for your spec)",
     "/ws gear [list|auto|<spec>|equip off/quest/all|reset]  open the gear window; the rest changes it from chat",
+    "/ws pace [reset]  XP per hour, time per level, time to the level cap and how the modes compare; reset starts over",
     "/ws questlog  quests in your log that only take up space, with a button to drop each",
     "/ws turnin  plan the fastest trip to hand in every completed quest (again to stop)",
     "/ws replan  rebuild the route now",
@@ -64,7 +65,7 @@ local function setNumber(key, v, lo, hi)
 end
 
 local MODULES = { "Core", "Util", "Geo", "State", "Harvester", "Data", "NpcIndex", "Filter", "Score", "Danger", "Group",
-    "Gear", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Hearth", "Gather", "Completionist", "Main", "Planner", "Travel", "SPF", "Navigation", "UI", "GearPanel", "LogCleanup", "AutoQuest", "ItemButton", "TargetButton", "Sounds",
+    "Gear", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Hearth", "Gather", "Completionist", "Main", "Planner", "Travel", "SPF", "Navigation", "UI", "GearPanel", "LogCleanup", "Pace", "PacePanel", "AutoQuest", "ItemButton", "TargetButton", "Sounds",
     "MapPins", "Panels", "Share", "Settings", "Commands" }
 
 local function status()
@@ -593,6 +594,14 @@ function ns.HandleCommand(msg)
             ns.Print("Reward choice: " .. v)
         else
             ns.Print("Reward choice is upgrade, value or ask.")
+        end
+    elseif cmd == "pace" then
+        if arg == "reset" then
+            ns.Pace.Reset()
+            ns.PacePanel.Refresh()
+            ns.Print("Pace stats of this character start over.")
+        else
+            ns.PacePanel.Toggle()
         end
     elseif cmd == "questlog" then
         ns.LogCleanup.Toggle()

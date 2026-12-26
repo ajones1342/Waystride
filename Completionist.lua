@@ -101,7 +101,7 @@ end
 
 -- Filter hook. "Do it now" (from the danger prompt) and finished quests always pass.
 function Co.Check(rec, level)
-    if not Co.Active() then return true end
+    if not Co.Active() or ns.Planner.trial then return true end
     local active = ns.State.active[rec.id]
     if active and active.complete then return true end
     if ns.char.dangerOk and ns.char.dangerOk[rec.id] then return true end

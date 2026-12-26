@@ -317,6 +317,12 @@ Turn-in run in the step list's menu (or `/ws turnin`) plans the fastest trip to 
 
 A second button beside the step list targets what the current step is about: the quest giver, the mobs to kill, or the mobs that drop the item. It works in combat; bind a key to it under Key Bindings > AddOns > Waystride. During a fight it keeps the names it had when the fight started, and only drops a living target for one of those. Turn on "Mark the mob with a skull" in settings to have it set a raid marker too.
 
+## Pace
+
+`/ws pace`, or the step list's menu, shows how fast you really level: XP per hour this session and over the last half hour, the time to the next level and to the level cap, and the last ten levels with their time, XP per hour and share from quests. Time while you are away does not count. The estimates go by about your last three hours of play, and by the route's own forecast until there are 30 minutes to go by.
+
+Below that, what you earned in each route mode, compared with your average (higher levels give more XP per hour, so that is taken out). "Compare routes" plans a leveling route and a main quests route from where you stand and shows what each would give, without changing yours. Class quest chains are left out of it, since both modes take them however far they are. `/ws pace reset` starts the stats over.
+
 ## Hearthstone advice
 
 When the route passes an inn and using your Hearthstone from there would save at least 5 minutes later on, a stop is added to set it ("Suggest an inn when it saves" in settings, 0 turns it off). It takes the cooldown and where the Hearthstone is set now into account. Setting it is always your click. Right-click the card to leave that inn out.

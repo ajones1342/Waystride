@@ -427,12 +427,17 @@ end
 -- skips and /ws replan.
 function P.Build(opts)
     opts = opts or {}
-    if P.turnIn then return P.BuildTurnIn() end
+    -- opts.style: a trial route in that mode, for P.Compare. It ignores whatever you
+    -- picked by hand and the current route, and leaves both alone.
+    local style = opts.style
+    if P.turnIn and not style then return P.BuildTurnIn() end
     ns.Filter.cleanup = nil
-    if ns.Explore and ns.Explore.Zone() then return P.BuildExplore() end
-    if ns.Cleanup and ns.Cleanup.Area() then return P.BuildCleanup() end
-    if ns.Completionist and ns.Completionist.Active() then return P.BuildCompletionist(opts) end
-    P.fresh = nil
+    if not style then
+        if ns.Explore and ns.Explore.Zone() then return P.BuildExplore() end
+        if ns.Cleanup and ns.Cleanup.Area() then return P.BuildCleanup() end
+        if ns.Completionist and ns.Completionist.Active() then return P.BuildCompletionist(opts) end
+        P.fresh = nil
+    end
     local S = ns.State
     local level = S.level
     local from = Geo.PlayerPoint()
@@ -454,11 +459,12 @@ function P.Build(opts)
     end
     local cap = S.logCap or ns.profile.maxQuestLog
     local previous = {}
-    if P.plan and not P.forget then for id in pairs(P.plan.quests) do previous[id] = true end end
-    P.forget = nil
+    if P.plan and not P.forget and not style then for id in pairs(P.plan.quests) do previous[id] = true end end
+    if not style then P.forget = nil end
 
     -- Main quests mode: which quests are main has to be known before picking.
     local Mq = ns.Main and ns.Main.Active() and ns.Main or nil
+    if style then Mq = style == "main" and ns.Main or nil end
     if Mq then Mq.Prepare() end
 
     local F = ns.Filter
@@ -520,7 +526,7 @@ function P.Build(opts)
 
     -- Focus: plan around one zone (and one quest in it) for a change of pace.
     -- Quests elsewhere, even ones in your log, wait until the focus is cleared.
-    local focus = ns.char.focus
+    local focus = not style and ns.char.focus or nil
     local function inFocus(c)
         if not focus or not focus.area then return true end
         if focus.quest == c.rec.id or c.area == focus.area then return true end
@@ -1154,6 +1160,8 @@ end
 -- Quests that go in whatever the travel and move to the front: class chains (with
 -- class chain focus on) and holiday quests (opted in, event on).
 function P.IsFocus(rec)
+    -- Both modes take class chains, however far: left out when comparing them.
+    if P.trial then return false end
     if not rec then return false end
     local f = ns.char and ns.char.focus
     if f and f.quest == rec.id then return true end
@@ -1856,6 +1864,37 @@ function P.Replan(sync, keep)
             P.Replan(false, k)
         end
     end, 5, failed)
+end
+
+-- What a new route from here would give in leveling and in main quests mode:
+-- done({ leveling = r, main = r }) with r = { seconds, xp, perHour, quests, grind }, or
+-- done(nil) when it fails. Runs in the background as the planning job, so it never mixes
+-- with a real replan; one asked for meanwhile follows it. False when planning is busy.
+function P.Compare(done)
+    if not ns.Data.indexed or U.IsRunning("plan") then return false end
+    local function finish(out)
+        P.trial = nil
+        ns.Filter.cleanup = nil
+        local ok, err = pcall(done, out)
+        if not ok then ns.ReportError("comparing routes", err) end
+        if P.pending then
+            local k = P.pendingKeep
+            P.pending, P.pendingKeep = false, nil
+            P.Replan(false, k)
+        end
+    end
+    P.trial = true
+    U.RunAsync("plan", function()
+        local out, slower = {}, P.Accuracy() or 1
+        for _, style in ipairs({ "leveling", "main" }) do
+            local plan = P.Build({ style = style })
+            local secs, xp, n = (plan.seconds - (plan.petSeconds or 0)) * slower, plan.xp - (plan.petXP or 0), 0
+            for _ in pairs(plan.quests) do n = n + 1 end
+            out[style] = { seconds = secs, xp = xp, quests = n, grind = plan.grind ~= nil, perHour = secs > 0 and xp / secs * 3600 or nil }
+        end
+        return out
+    end, finish, 5, function() finish(nil) end)
+    return true
 end
 
 -- Coalesce bursts of events into one replan. Settings, skips and manual requests

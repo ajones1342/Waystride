@@ -173,7 +173,7 @@ function Sc.Value(rec, level)
         v = v * ns.profile.classQuestBonus
         -- Class chains (totems, forms, pets, stances): pushed to the front, travel
         -- and all, since they unlock abilities and often open only at set levels.
-        if ns.profile.classChainFocus then v = v * 2 + 1500 end
+        if ns.profile.classChainFocus and not ns.Planner.trial then v = v * 2 + 1500 end
     end
     v = v * Sc.UpgradeFactor(rec)
     if ns.Danger then v = v * ns.Danger.ValueFactor(rec, level) end

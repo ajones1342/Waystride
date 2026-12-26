@@ -55,6 +55,8 @@ UI.lua
 KillsPanel.lua
 GearPanel.lua
 LogCleanup.lua
+Pace.lua
+PacePanel.lua
 AutoQuest.lua
 Offered.lua
 ItemButton.lua
