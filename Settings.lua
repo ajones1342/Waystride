@@ -255,8 +255,11 @@ stepper("Learn flight paths within", "flightPathMinutes", 0, 10, 1,
 stepper("Suggest an inn when it saves", "hearthMinutes", 0, 20, 1,
     "Add a stop to set your Hearthstone at an inn on the way when using it from there saves at least this much time later. 0 turns it off. Right-click the card to leave that inn out.", " min")
 checkbox("Suggest an inn where you quest", function() return P().hearthHub end,
-    function(v) P().hearthHub = v ns.Fire("WS_REPLAN", "settings") end,
+    function(v) P().hearthHub = v; ns.Fire("WS_REPLAN", "setting") end,
     "Add a stop to set your Hearthstone at an inn on the way when you will be questing around it for a while and your Hearthstone is set far away. Right-click the card to leave that inn out.")
+cycler("When a spot goes nowhere", { "ask", "auto", "off" }, { "Offer to leave", "Leave by itself", "Off" },
+    function() return P().stallHelp or "ask" end, function(v) P().stallHelp = v; changed(false) end,
+    "An objective can go far slower than it should: others farm it, the mobs are gone, or the drops do not come. Offer to leave puts a \"Come back later\" button on the card. The quest then waits 20 minutes while you do the next thing.")
 checkbox("Warn when a recommended addon is missing", function() return P().addonWarnings end,
     function(v) P().addonWarnings = v end,
     "At login, say when Shortest Path Forever or Legacy Forever is not installed or turned off. /ws addons ignore <name> leaves out one.")
@@ -335,6 +338,8 @@ checkbox("Allow dungeon quests", function() return P().hardcoreAllowDungeon end,
 section("Pace")
 stepper("Seconds per kill (starting guess)", "secondsPerKill", 5, 90, 1, "Used until the harvester has measured your real pace.", "s")
 stepper("Mount at level", "mountLevel", 1, 60, 1, "From this level, travel time assumes you are mounted.")
+checkbox("Plan with my measured speed", function() return P().learnSpeed end, function(v) P().learnSpeed = v; ns.Graph.Invalidate(); changed() end,
+    "Waystride times how this character travels, kills, collects and picks things up, and plans with that after a few steps of each. /ws speed shows it, /ws speed reset starts over.")
 note("Your measured pace and harvested quest data are used automatically once you have played a little.")
 
 section("Safety")

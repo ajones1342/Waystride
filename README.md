@@ -319,6 +319,14 @@ Auto-equip is off by default. "Quest rewards" puts on better gear that quests ga
 
 The search runs in the background after login, level-ups and turn-ins, and lets the route favor quests that reward an upgrade. "Find gear upgrades" in settings limits it to while the window is open.
 
+## Slow spots, your own speed and rested XP
+
+**Slow spots.** An objective can go far slower than it should: other players farm it, the mobs are gone, or the drops do not come. After at least four minutes on the spot with little to show for it, the step card gets a "Come back later" button. The quest, and others with objectives at the same place, then wait 20 minutes while you do the next thing in the route. Right-click the button to keep at it. `/ws undefer all` brings everything back early. "When a spot goes nowhere" in settings can make this automatic, or turn it off.
+
+**Your own speed.** Waystride times each step: the way there, and the work on the spot. Travel, kills, item drops and things to pick up are each compared with the plan. After five steps of a kind, routes are planned with your real speed, so a character that kills slowly gets fewer kill quests. Time away, dead, on a flight or in a dungeon does not count. `/ws speed` shows what was measured, `/ws speed reset` starts over.
+
+**Rested XP.** Rested XP doubles what kills give, and does nothing for turn-ins. The planner gives kill quests that bonus only for as much rested XP as you have, so they come up while you are rested. The step card says when kills give double.
+
 ## Farming routes
 
 "Farm herbs, ore, skins, cloth or items" in the mode button's menu, "Farming" in the step list's menu, or `/ws farm`. Pick herbs, ore, both, chests, skins, a cloth or a leather, or type a name: a herb or ore ("tin"), or the full name of an item that mobs drop. The window lists the best zones for your level, with the spots, the length of a lap and how far away it is. Go turns the loop into your route; it starts at the nearest stop and goes round until you stop farming.

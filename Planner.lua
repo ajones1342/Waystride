@@ -494,14 +494,14 @@ function P.Build(opts)
         if #stops == 0 then return nil end
         if after and stops[1].kind == "pickup" then stops[1].after = after end
         local t = routeTime(stops, start, level) + 1
-        local value = Sc.Value(rec, level)
+        local value, rest = Sc.Value(rec, level)
         if previous[rec.id] then value = value * ns.profile.stickiness end
         local work = 0
         for _, st in ipairs(stops) do work = work + st.work end
         local first = stops[1].point or (stops[2] and stops[2].point)
         if Mq then value = value * Mq.Lean(rec.id, first and first.area) end
         if ns.Party then value = value * ns.Party.Factor(rec.id) end
-        return { rec = rec, stops = stops, value = value, rate = value / t, active = S.active[rec.id] ~= nil,
+        return { rec = rec, stops = stops, value = value, rest = rest, rate = value / t, active = S.active[rec.id] ~= nil,
                  localRate = value / (work + 60), area = first and first.area }
     end
     local scored = {}
@@ -816,9 +816,17 @@ function P.Build(opts)
     -- Keep adding the quest with the most value per extra second, up to a time limit.
     -- only: which quests may be added. detour: the most extra travel one may cost.
     -- floor: the least value per second one must bring.
+    local restedXP = Sc.Rested()
     local function fill(limit, only, detour, floor)
         while true do
             local best, bestRate, bestRoute
+            -- Rested XP the quests in the route leave over: a kill quest is only worth
+            -- double for as far as it goes, so deliveries win once it is spent.
+            local restLeft = restedXP
+            if restedXP > 0 then
+                for _, c in pairs(chosen) do restLeft = restLeft - (c.rest and c.rest.kills or 0) end
+                restLeft = math.max(0, restLeft)
+            end
             local visited = areasInRoute()
             for _, c in ipairs(pool) do
                 local blocked = (only and not only(c)) or chosen[c.rec.id] ~= nil or altChosen(c.rec.id)
@@ -833,6 +841,7 @@ function P.Build(opts)
                     end
                     if near and (total + added <= limit + classSeconds or (#route == 0 and not only)) and logFits(r, cap) then
                         local value = c.value
+                        if c.rest and c.rest.xp > restLeft then value = value * (1 - c.rest.share * (1 - restLeft / c.rest.xp)) end
                         if c.members then value = value * chainBoost end
                         local rate = (value + clusterBonus(c, visited)) / math.max(added, 1)
                         if rate > (bestRate or floor or 0) then best, bestRate, bestRoute = c, rate, r end

@@ -44,11 +44,12 @@ local HELP = {
     "/ws gear find [stop]  upgrades you could go and get now; stop drops the one you are going for",
     "/ws party [lead|follow|stop]  lead your party's route or follow someone else's; alone it shows everyone's progress",
     "/ws pace [reset]  XP per hour, time per level, time to the level cap and how the modes compare; reset starts over",
+    "/ws speed [reset]  how your travel, kills and pickups compare with the plan; routes use it",
     "/ws questlog  quests in your log that only take up space, with a button to drop each",
     "/ws turnin  plan the fastest trip to hand in every completed quest (again to stop)",
     "/ws replan  rebuild the route now",
     "/ws skip <questId>, /ws unskip <questId|all>",
-    "/ws why <questId>  explain why a quest is or is not in the route",
+    "/ws why <name or questId>  explain why a quest is or is not in the route",
     "/ws harvest  show harvested data totals",
     "/ws status  show what loaded and what the planner is doing",
     "/ws diag  why quests are being turned away at your level",
@@ -67,7 +68,7 @@ local function setNumber(key, v, lo, hi)
     ns.Fire("WS_REPLAN", "setting")
 end
 
-local MODULES = { "Core", "Util", "Geo", "State", "Harvester", "Data", "NpcIndex", "Filter", "Score", "Danger", "Group",
+local MODULES = { "Core", "Util", "Geo", "State", "Harvester", "Data", "NpcIndex", "Filter", "Score", "Danger", "Learn", "Stall", "Group",
     "Gear", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Hearth", "Gather", "Completionist", "Main", "Party", "Planner", "Travel", "SPF", "Navigation", "UI", "GearPanel", "GearFinder", "FinderPanel", "Farm", "FarmPanel", "LogCleanup", "Pace", "PacePanel", "AutoQuest", "ItemButton", "TargetButton", "Sounds",
     "MapPins", "Panels", "Share", "Settings", "Commands" }
 
@@ -486,9 +487,12 @@ function ns.HandleCommand(msg)
                 ns.Print("/ws undefer all brings them all back.")
                 return
             end
+            for _ in pairs(ns.char.parked or {}) do n = n + 1 end
+            ns.Stall.Clear()
             ns.Defer.Undefer(nil)
             ns.Print(n .. " deferred quest" .. (n == 1 and "" or "s") .. " back in the route.")
         else
+            if ns.char.parked and tonumber(arg) then ns.char.parked[tonumber(arg)] = nil end
             ns.Defer.Undefer(tonumber(arg))
             ns.Print("Back in the route.")
         end
@@ -650,6 +654,16 @@ function ns.HandleCommand(msg)
     elseif cmd == "autoflight" then
         ns.profile.autoFlight = onoff(arg)
         ns.Print("Auto flight " .. (ns.profile.autoFlight and "on" or "off"))
+    elseif cmd == "speed" then
+        if arg == "reset" then
+            ns.Learn.Reset()
+            ns.Print("Your measured speed starts over.")
+            ns.Fire("WS_REPLAN", "setting")
+            return
+        end
+        local lines = ns.Learn.Lines()
+        if #lines == 0 then ns.Print("Nothing measured yet. It builds up as you finish steps.") end
+        for _, l in ipairs(lines) do ns.Print(l) end
     elseif cmd == "replan" then
         ns.State.RefreshAll()
         ns.Planner.fresh = true
@@ -672,6 +686,22 @@ function ns.HandleCommand(msg)
         if id then
             local rec = ns.Data.index[id] and ns.Data.Get(id)
             ns.Print((rec and rec.name or ("Quest " .. id)) .. ": " .. ns.Filter.Explain(id))
+        elseif arg ~= "" then
+            -- By name, or part of one.
+            local want, exact, some = arg:lower(), {}, {}
+            for q in pairs(ns.Data.index) do
+                local okN, name = pcall(ns.LibQuestieDB.Quest.name, q)
+                name = okN and type(name) == "string" and name:lower() or nil
+                if name == want then exact[#exact + 1] = q elseif name and name:find(want, 1, true) then some[#some + 1] = q end
+            end
+            local list = #exact > 0 and exact or some
+            table.sort(list)
+            if #list == 0 then ns.Print("No quest named \"" .. arg .. "\".") end
+            for i = 1, math.min(5, #list) do
+                local q = ns.Data.Get(list[i])
+                ns.Print(string.format("%s (%d): %s", q and q.name or "Quest", list[i], ns.Filter.Explain(list[i])))
+            end
+            if #list > 5 then ns.Print((#list - 5) .. " more. Type more of the name.") end
         end
     elseif cmd == "harvest" then
         local n, giver, xp = ns.Harvester.Stats()

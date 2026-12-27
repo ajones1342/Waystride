@@ -110,6 +110,7 @@ function Sc.ObjectiveSeconds(rec, i, o, level)
         secs = 20
     end
     if o.elite then secs = secs * 2 end
+    if ns.Learn then secs = secs * ns.Learn.Factor(o.kind) end
     return secs, left
 end
 
@@ -138,7 +139,14 @@ function Sc.KillXP(mobLevel, level)
     return math.max(0, base * (1 - (level - mobLevel) / zd))
 end
 
--- XP from the kills a quest makes you do. Rested XP doubles kill XP until it runs out.
+-- Rested XP left: it doubles kill XP until it runs out, and does nothing for quest XP.
+function Sc.Rested()
+    local rested = GetXPExhaustion and GetXPExhaustion()
+    return ns.Util.Usable(rested) and type(rested) == "number" and rested or 0
+end
+
+-- XP from the kills a quest makes you do, with rested XP; the kills; how much of the XP
+-- is rested, and how much is not.
 function Sc.KillValue(rec, level)
     local kills, xp = 0, 0
     for i, o in ipairs(rec.objectives or {}) do
@@ -154,9 +162,8 @@ function Sc.KillValue(rec, level)
             xp = xp + n * Sc.KillXP(o.mobLevel, level)
         end
     end
-    local rested = (GetXPExhaustion and GetXPExhaustion()) or 0
-    if not ns.Util.Usable(rested) then rested = 0 end
-    return xp + math.min(rested, xp), kills
+    local rested = math.min(Sc.Rested(), xp)
+    return xp + rested, kills, rested, xp
 end
 
 -- Reward upgrade bonus, from what the quest log shows for quests you have.
@@ -166,9 +173,13 @@ function Sc.UpgradeFactor(rec)
 end
 
 -- Value used to rank quests: quest XP, kill XP (with rested), discounted chain XP,
--- boosted for class quests and gear upgrades, reduced by danger.
+-- boosted for class quests and gear upgrades, reduced by danger. Also returns
+-- { share, xp, kills }: the share of the value that is rested XP, that XP, and the kill XP
+-- that uses it up. The planner hands your rested XP out only once with it.
 function Sc.Value(rec, level)
-    local v = Sc.XP(rec, level) + Sc.KillValue(rec, level) + Sc.ChainValue(rec, level)
+    local kill, _, rested, plain = Sc.KillValue(rec, level)
+    local v = Sc.XP(rec, level) + kill + Sc.ChainValue(rec, level)
+    local rest = { share = rested > 0 and v > 0 and rested / v or 0, xp = rested, kills = plain }
     if rec.classQuest then
         v = v * ns.profile.classQuestBonus
         -- Class chains (totems, forms, pets, stances): pushed to the front, travel
@@ -183,7 +194,7 @@ function Sc.Value(rec, level)
     if ns.Holiday and ns.Holiday.Wanted(rec.id) then v = v * 3 + 1500 end
     -- Opted-in Artisan First Aid, Cooking or Fishing quests: worth the trip.
     if ns.Professions and ns.Professions.IsRankUpQuest(rec) then v = v * 5 + 2000 end
-    return v
+    return v, rest
 end
 
 ns.loaded.Score = true

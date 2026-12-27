@@ -246,6 +246,7 @@ function F.Check(id, level, allowGrey)
     if not idx then return false, "unknown" end
     local ok, why = F.Prefilter(id, idx, level, allowGrey)
     if ok and ns.Defer then ok, why = ns.Defer.Check(id, level) end
+    if ok and ns.Stall then ok, why = ns.Stall.Check(id) end
     if ok and ns.Offered then ok, why = ns.Offered.Check(id, level) end
     if not ok then return false, why end
     local rec = ns.Data.Get(id)

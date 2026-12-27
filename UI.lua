@@ -493,10 +493,37 @@ deferBtn:SetScript("OnEnter", function(self)
 end)
 deferBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
+-- "Come back later": in its place while the step gets nowhere (Stall.lua).
+local laterBtn = CreateFrame("Button", nil, card, "UIPanelButtonTemplate")
+laterBtn:SetSize(130, 20)
+laterBtn:SetPoint("BOTTOMRIGHT", card, "BOTTOMRIGHT", -8, 6)
+laterBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+laterBtn:SetText("Come back later")
+laterBtn:Hide()
+laterBtn:SetScript("OnClick", function(self, button)
+    if not self.offer then return end
+    if button == "RightButton" then ns.Stall.Keep(self.offer.quest) else ns.Stall.Later(self.offer.quest) end
+end)
+laterBtn:SetScript("OnEnter", function(self)
+    if not self.offer then return end
+    GameTooltip:SetOwner(self, "ANCHOR_TOPRIGHT")
+    GameTooltip:AddLine("Come back later", 1, 0.82, 0)
+    GameTooltip:AddLine("This goes much slower than it should. Click: leave it for 20 minutes and do this first:", 1, 1, 1, true)
+    GameTooltip:AddLine(ns.Planner.Describe(self.offer.instead), 0.6, 0.85, 1, true)
+    GameTooltip:AddLine("Right-click: keep at it, and ask again only after twice as long.", 1, 1, 1, true)
+    GameTooltip:Show()
+end)
+laterBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+UI.LaterButton = laterBtn
+
 UI.DeferButton = deferBtn
 local function updateDefer(step)
     deferBtn:Hide()
     deferBtn.quest = nil
+    laterBtn:Hide()
+    local offer = step and ns.Planner.plan and ns.Planner.plan.steps[1] == step and ns.Stall.Offer() or nil
+    laterBtn.offer = offer
+    if offer then laterBtn:Show() return true end
     if not ns.Defer or not step or not step.quest or step.quest <= 0 then return false end
     local rec = ns.Data.Get(step.quest)
     if not rec or (ns.char.dangerOk and ns.char.dangerOk[rec.id]) then return false end
@@ -695,6 +722,11 @@ function UI.InfoLine(step)
     if mainLine then parts[#parts + 1] = mainLine end
     local partyLine = ns.Party.CardLine(step)
     if partyLine then parts[#parts + 1] = partyLine end
+    local slow = ns.Planner.plan and ns.Planner.plan.steps[1] == step and ns.Stall.CardLine()
+    if slow then parts[#parts + 1] = slow end
+    if step.kind == "objective" and (step.objKind == "kill" or step.objKind == "item" and step.how ~= "object" and step.how ~= "vendor") and ns.Score.Rested() > 0 then
+        parts[#parts + 1] = "|cff6fa8ffRested: kills give double XP|r"
+    end
     if rec and step.kind ~= "turnin" then
         local lo, hi
         for _, o in ipairs(rec.objectives or {}) do

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Slow spots: when an objective goes far slower than it should, because others farm it, the mobs are gone or the drops do not come, the step card offers "Come back later". The quest waits 20 minutes while you do the next thing. "When a spot goes nowhere" in settings can also do it by itself, or turn it off.
+- Your own speed: Waystride times how this character travels, kills, collects and picks things up, and plans with that after a few steps of each. `/ws speed` shows it. "Plan with my measured speed" in settings turns it off.
+- Rested XP is now counted once for the whole route instead of for every quest, so kill quests come first while you are rested and lose the bonus once it is used up.
+- `/ws why` also takes a quest's name, or part of it.
 - Fixed: repeatable hand-in quests (Warsong Scout Update) were routed without the item they take, and again after they were done. They now join only while you carry it, and the step card says which bundle to open when it is still packed.
 - Inn suggestions where you quest: a stop to set your Hearthstone at an inn on the way when the route keeps you around it and your Hearthstone is set far away. On by default, "Suggest an inn where you quest" in settings turns it off.
 - Farming routes ("Farming" in the menus or `/ws farm`): loops for herbs, ore, chests, skins, cloth, or an item that mobs drop. Pick what to farm, see the best zones for your level and skill, and Go makes the loop your route, lap after lap. "wool 40" stops once you have 40.

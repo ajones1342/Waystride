@@ -29,6 +29,8 @@ Filter.lua
 Score.lua
 Danger.lua
 Defer.lua
+Learn.lua
+Stall.lua
 Group.lua
 Gear.lua
 Rewards.lua

@@ -209,7 +209,7 @@ function GetLibQuestieDB() return Lib end
 
 -- Load the addon ------------------------------------------------------------------
 local ns = {}
-local files = { "Core", "Util", "Geo", "Data/TravelData", "Data/Holidays", "Data/Explore", "State", "Harvester", "Data", "NpcIndex", "Holiday", "Filter", "Score", "Danger", "Defer", "Group", "Gear", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Hearth", "Gather", "OnTheWay", "Pet", "Cleanup", "Explore", "Focus", "Completionist", "MainQuests", "Party", "Planner", "Travel", "SPF", "Navigation", "UI", "KillsPanel", "GearPanel", "GearFinder", "FinderPanel", "Farm", "FarmPanel", "LogCleanup", "Pace", "PacePanel", "AutoQuest", "Offered", "ItemButton", "TargetButton", "Sounds", "MapPins", "Panels", "Share", "Addons", "Settings", "Commands" }
+local files = { "Core", "Util", "Geo", "Data/TravelData", "Data/Holidays", "Data/Explore", "State", "Harvester", "Data", "NpcIndex", "Holiday", "Filter", "Score", "Danger", "Defer", "Learn", "Stall", "Group", "Gear", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Hearth", "Gather", "OnTheWay", "Pet", "Cleanup", "Explore", "Focus", "Completionist", "MainQuests", "Party", "Planner", "Travel", "SPF", "Navigation", "UI", "KillsPanel", "GearPanel", "GearFinder", "FinderPanel", "Farm", "FarmPanel", "LogCleanup", "Pace", "PacePanel", "AutoQuest", "Offered", "ItemButton", "TargetButton", "Sounds", "MapPins", "Panels", "Share", "Addons", "Settings", "Commands" }
 for _, f in ipairs(files) do
     local chunk = assert(loadfile(f .. ".lua"))
     chunk("Waystride", ns)
@@ -2829,6 +2829,85 @@ end)()
     check(pcall(ns.Fire, "PLAYER_REGEN_ENABLED"), "target: and runs after")
     ns.char.taxi, ns.char.flightNpcs, P.plan = oldTaxi, nil, oldPlan
     ns.profile.flightPathMinutes = 2
+end)()
+
+;(function() -- Step clock, measured speed, slow spots, rested XP
+    local L, St, S, P, Geo, Sc = ns.Learn, ns.Stall, ns.State, ns.Planner, ns.Geo, ns.Score
+    local keep = { me = Geo.PlayerPoint, active = S.active, plan = P.plan, print = ns.Print, fire = ns.Fire, speed = ns.char.speed,
+                   get = ns.Data.Get, obj = ns.Harvester.ObjectiveSeconds, ex = GetXPExhaustion, afk = UnitIsAFK }
+    local function pt(x) return Geo.FromUiMap(1411, x, 50) end
+    local me = pt(10)
+    Geo.PlayerPoint = function() return me end
+    ns.Harvester.ObjectiveSeconds = function() return nil end
+    local said, fired = {}, nil
+    ns.Print = function(t) said[#said + 1] = t end
+    ns.Fire = function(e, r) if e == "WS_REPLAN" then fired = r elseif e ~= "WS_PLAN_UPDATED" then keep.fire(e, r) end end
+    ns.char.speed, L.head = nil, nil
+    local rec1 = { id = 9201, name = "Slow One", objectives = { { kind = "kill", id = 1, need = 10, point = pt(60) } } }
+    local rec2 = { id = 9202, name = "Same Place", objectives = { { kind = "kill", id = 1, need = 5, point = pt(61) } } }
+    ns.Data.Get = function(id) return id == 9201 and rec1 or id == 9202 and rec2 or keep.get(id) end
+    S.active = { [9201] = { objectives = { { have = 0, need = 10 } } }, [9202] = { objectives = { { have = 0, need = 5 } } } }
+    local kill = { quest = 9201, kind = "objective", index = 1, objKind = "kill", point = pt(60), work = 200, left = 10 }
+    local other = { quest = 1, kind = "turnin", point = pt(80), work = 5 }
+    P.plan = { steps = { kill, other }, quests = {}, seconds = 0, xp = 0 }
+    L.Follow()
+    check(L.head and math.abs(L.head.travel - 440 / 7) < 0.1 and L.head.planned == 200, "clock: the way there and the work are planned")
+    for _ = 1, 40 do L.Tick(2) end
+    check(L.head.going == 80 and L.head.onSpot == 0, "clock: time on the way")
+    me = pt(60); L.Tick(2)
+    local copy = {}; for k, v in pairs(kill) do copy[k] = v end
+    P.plan.steps[1] = copy; L.Follow()
+    check(L.head.going == 82 and L.head.arrived and L.head.step == copy, "clock: a replan that keeps the step keeps the time")
+    UnitIsAFK = function() return true end; L.Tick(100); UnitIsAFK = keep.afk
+    check(L.head.onSpot == 2, "clock: time away does not count")
+    for _ = 1, 119 do L.Tick(2) S.active[9201].objectives[1].have = math.min(9, math.floor(L.head.onSpot / 20)) end
+    check(St.Offer() == nil, "slow spot: steady progress is fine")
+    for _ = 1, 80 do L.Tick(2) end
+    local o = St.Offer()
+    check(o and o.quest == 9201 and o.instead == other, "slow spot: offered once nothing happens")
+    check(#said == 1 and said[1]:find("Come back later", 1, true), "slow spot: said once: " .. #said)
+    check(St.CardLine():find("No progress here", 1, true) and pcall(ns.UI.Refresh), "slow spot: on the card")
+    St.Keep(9201); check(St.Offer() == nil, "slow spot: keep going asks later")
+    P.plan.steps[2] = nil; for _ = 1, 400 do L.Tick(2) end; check(St.Offer() == nil, "slow spot: nothing else to do, no offer")
+    P.plan.steps[2] = other; check(St.Offer() ~= nil, "slow spot: asked again after twice as long")
+    ns.profile.stallHelp = "off"; check(St.Offer() == nil, "slow spot: can be turned off"); ns.profile.stallHelp = "ask"
+    St.Later(9201)
+    check(fired == "parked" and not St.Check(9201) and not St.Check(9202) and St.Check(1), "slow spot: the quest and its neighbour wait")
+    S.active[9202].complete = true; check(St.Check(9202), "slow spot: a finished quest is handed in")
+    ns.char.parked[9201] = time() - 1; check(St.Check(9201) and ns.char.parked[9201] == nil, "slow spot: back after the wait")
+    St.Clear()
+    do -- the planner leaves a parked quest out, and takes it back
+        S.active, ns.Data.Get, Geo.PlayerPoint = keep.active, keep.get, keep.me
+        local function has(id) for _, st in ipairs(ns.Util.RunSync(function() return P.Build() end).steps) do if st.quest == id then return true end end return false end
+        local id; for _, st in ipairs(ns.Util.RunSync(function() return P.Build() end).steps) do if st.quest and st.quest > 0 then id = st.quest break end end
+        ns.char.parked = { [id] = time() + 600 }
+        check(id and not has(id), "slow spot: the planner leaves it out")
+        St.Clear(); check(has(id), "slow spot: and takes it back")
+        S.active = { [9201] = { objectives = { { have = 0, need = 10 } } }, [9202] = { objectives = { { have = 0, need = 5 } } } }
+        ns.Data.Get = function(q) return q == 9201 and rec1 or q == 9202 and rec2 or keep.get(q) end
+        Geo.PlayerPoint = function() return me end
+    end
+    -- Measured speed
+    L.head, S.active[9201].objectives[1].have = nil, 0; L.Follow()
+    for _ = 1, 150 do L.Tick(2) end; L.Finish(copy)
+    check(ns.char.speed.kill and ns.char.speed.kill.ratio == 1.5 and L.Factor("kill") == 1, "speed: one sample is not enough")
+    local base = Geo.GroundSpeed(10)
+    for _ = 1, 4 do L.Sample("kill", 300, 200) L.Sample("travel", 120, 100) end; L.Sample("travel", 120, 100); L.Sample("travel", 900, 100)
+    check(L.Factor("kill") == 1.5 and math.abs(L.Factor("travel") - 1.2) < 0.001, "speed: used after five")
+    check(math.abs(Geo.GroundSpeed(10) - base / 1.2) < 0.001, "speed: travel uses it")
+    S.active = {}
+    local slow = Sc.ObjectiveSeconds(rec1, 1, rec1.objectives[1], 10); ns.profile.learnSpeed = false
+    check(math.abs(slow - 1.5 * Sc.ObjectiveSeconds(rec1, 1, rec1.objectives[1], 10)) < 0.01, "speed: work uses it, and it can be off"); ns.profile.learnSpeed = true
+    check(#L.Lines() == 2 and L.Lines()[2]:find("50% slower", 1, true), "speed: in words: " .. tostring(L.Lines()[2]))
+    -- Rested XP
+    GetXPExhaustion = function() return 100 end
+    local v, rest = Sc.Value(keep.get(1), 10)
+    check(rest.xp == 100 and rest.kills > 100 and rest.share > 0 and rest.share < 1, "rested: its share of the value is known")
+    GetXPExhaustion = function() return nil end
+    local v2, rest2 = Sc.Value(keep.get(1), 10)
+    check(v2 < v and rest2.share == 0, "rested: none left")
+    GetXPExhaustion, Geo.PlayerPoint, S.active, P.plan, ns.Print, ns.Fire = keep.ex, keep.me, keep.active, keep.plan, keep.print, keep.fire
+    ns.Data.Get, ns.Harvester.ObjectiveSeconds, ns.char.speed, L.head = keep.get, keep.obj, keep.speed, nil
 end)()
 
 ;(function() -- Hand-in quests: only with their item in your bags

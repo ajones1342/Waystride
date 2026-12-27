@@ -150,8 +150,10 @@ end
 
 function Geo.GroundSpeed(level)
     local p = ns.profile
-    if level >= p.mountLevel then return p.runSpeed * p.mountSpeedMult end
-    return p.runSpeed
+    local speed = p.runSpeed
+    if level >= p.mountLevel then speed = speed * p.mountSpeedMult end
+    -- Real paths bend, and some players stop more: as measured for this character.
+    return speed / (ns.Learn and ns.Learn.Factor("travel") or 1)
 end
 
 local function nearestNode(point, nodes)
