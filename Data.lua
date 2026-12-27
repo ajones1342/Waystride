@@ -194,14 +194,17 @@ local function buildObjectives(id, start)
     local objectives = readQuest(id, "objectives") or {}
     local counts = countsFromText(readQuest(id, "objectivesText"))
     local ci = 1
+    local guessed
     local numObjectives = #(objectives[1] or {}) + #(objectives[2] or {}) + #(objectives[3] or {}) + #(objectives[5] or {})
     local texts = readQuest(id, "objectivesText")
     -- A lone objective whose text has no number ("Tame a boar") is a single action.
     local single = numObjectives == 1 and #counts == 0 and type(texts) == "table" and #texts > 0
     local function nextCount(kind)
+        guessed = false
         if single then return 1 end
         local n = counts[ci]
         ci = ci + 1
+        guessed = n == nil
         return n or DEFAULT_NEED[kind]
     end
 
@@ -248,6 +251,7 @@ local function buildObjectives(id, start)
         out[#out + 1] = { kind = "item", how = how, id = o[1], text = itemText, need = nextCount("item"), point = p,
                           elite = rank > 0, mobLevel = mobLevel, source = sourceName, sourceNpc = npcId, madeFrom = madeFrom,
                           objects = objectIds, partId = partId }
+        out[#out].guessed = guessed or nil -- the count is not known, only assumed
     end
     for _, o in ipairs(objectives[5] or {}) do        -- kill credit groups
         local p

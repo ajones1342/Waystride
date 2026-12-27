@@ -39,11 +39,13 @@ Graph.lua
 Dungeons.lua
 Legacy.lua
 Professions.lua
+Supplies.lua
 Shopping.lua
 Services.lua
 Hearth.lua
 Session.lua
 LevelUp.lua
+Death.lua
 Gather.lua
 OnTheWay.lua
 Pet.lua

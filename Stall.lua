@@ -14,6 +14,7 @@ local MIN_SPOT = 4 * 60      -- on the spot before saying anything
 local SAME_SPOT = 60         -- yards: other quests here wait too
 local patience = {}          -- quest -> how much longer to wait after "keep going"
 local told
+local forced                 -- a quest to offer leaving whatever the clock says (Death.lua)
 
 local function parked()
     ns.char.parked = ns.char.parked or {}
@@ -56,13 +57,19 @@ end
 -- { quest, name, minutes, instead } while the current step is stuck, or nil.
 function St.Offer()
     local h = ns.Learn.head
-    if ns.profile.stallHelp == "off" or not h or not St.Slow(h) then return nil end
+    if ns.profile.stallHelp == "off" or not h then return nil end
     local quest = h.step.quest
+    if h.step.kind ~= "objective" or not (forced == quest or St.Slow(h)) then return nil end
     if ns.State.timers[quest] then return nil end
     local other = instead(quest)
     if not other then return nil end
     local rec = ns.Data.Get(quest)
     return { quest = quest, name = rec and rec.name or ("Quest " .. quest), minutes = math.floor(h.onSpot / 60), idle = h.idle, instead = other }
+end
+
+function St.Suggest(quest)
+    forced = quest
+    if ns.UI then ns.UI.Refresh() end
 end
 
 function St.Watch()
@@ -99,7 +106,7 @@ function St.Later(quest)
     local list = sameSpot(quest)
     list[#list + 1] = quest
     for _, id in ipairs(list) do parked()[id] = time() + PARK end
-    told = nil
+    told, forced = nil, nil
     ns.Print(string.format("%s%s waits %d minutes. /ws undefer all brings it back now.", rec and rec.name or quest,
         #list > 1 and string.format(" (and %d more at the same place)", #list - 1) or "", PARK / 60))
     ns.Fire("WS_REPLAN", "parked")
@@ -109,7 +116,7 @@ end
 -- Keep at it: ask again only after twice as long.
 function St.Keep(quest)
     patience[quest] = (patience[quest] or 1) * 2
-    told = nil
+    told, forced = nil, nil
     ns.UI.Refresh()
 end
 
@@ -120,6 +127,7 @@ end
 function St.CardLine()
     local o = St.Offer()
     if not o then return nil end
+    if forced == o.quest then return "|cffffa040You died here more than once|r" end
     if o.idle >= 120 then return string.format("|cffffa040No progress here for %d min|r", math.floor(o.idle / 60)) end
     return string.format("|cffffa040Slow going: %d min here|r", o.minutes)
 end

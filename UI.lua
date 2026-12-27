@@ -30,6 +30,7 @@ local KIND_LABEL = {
     bind = { "HEARTHSTONE", 0.6, 0.8, 1.0 },
     gear = { "GEAR UPGRADE", 0.4, 1.0, 0.5 },
     farm = { "FARM", 0.85, 0.75, 0.35 },
+    corpse = { "YOU DIED", 0.75, 0.75, 0.85 },
 }
 
 -- Icon for a step: the yellow ! and ? for accept and turn in, and a hint of the
@@ -43,6 +44,7 @@ local ICONS = {
     event = "Interface\\Icons\\INV_Misc_Map_01",
 }
 local SPECIAL_ICONS = {
+    corpse = "Interface\\Icons\\Spell_Holy_Resurrection",
     train = "Interface\\Icons\\INV_Misc_Book_09", vendor = "Interface\\Icons\\INV_Misc_Coin_02", sell = "Interface\\Icons\\INV_Misc_Coin_02",
     rest = "Interface\\Icons\\Spell_Nature_Sleep", grind = "Interface\\Icons\\Ability_Warrior_Rampage",
     petgrind = "Interface\\Icons\\Ability_Hunter_BeastTaming",
@@ -727,6 +729,10 @@ function UI.InfoLine(step)
     if partyLine then parts[#parts + 1] = partyLine end
     local slow = ns.Planner.plan and ns.Planner.plan.steps[1] == step and ns.Stall.CardLine()
     if slow then parts[#parts + 1] = slow end
+    local death = ns.Death.CardLine(step)
+    if death then parts[#parts + 1] = death end
+    local shop = ns.Supplies.CardLine(step)
+    if shop then parts[#parts + 1] = shop end
     local dings = ns.LevelUp.CardLine(step)
     if dings then parts[#parts + 1] = dings end
     local ahead = ns.Planner.plan and ns.Planner.plan.steps[1] == step and ns.Threat.CardLine(step)
@@ -1054,6 +1060,7 @@ function UI.Skip(questId)
         ns.Services.SellDone()
         return
     end
+    if questId == ns.Death.STEP then ns.Death.Skip() return end
     if questId == ns.Services.REST then
         ns.Print("Playing on: no log-out stop for the rest of this session.")
         ns.Session.PlayOn()

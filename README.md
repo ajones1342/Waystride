@@ -341,6 +341,14 @@ The search runs in the background after login, level-ups and turn-ins, and lets 
 
 **Logging out.** Pick "Log out in 20 minutes" in the menu, or type `/ws logout 30`. The route then only holds what still fits, and ends at an inn: one that is quick to reach and has quests around it for next time. When your Hearthstone is ready by then and your own inn is as good, it says to use that, because it recharges while you are away. If you usually play for the same time, set "Session length" in settings instead. Right-click the log-out step to play on.
 
+## Items for later quests
+
+Some quests ask for things you can already pick up or buy now. Waystride looks at the quests up to five levels ahead that this character can expect to do. When you first carry an item one of them needs, chat says so, and its tooltip shows "Keep 5: for ...". Grey items that a quest wants are not sold as junk. When a merchant next to your current step sells something for a coming quest, the step card says so, and the list beside the merchant window has a button to buy it. Nothing is bought without your click. When the data does not say how many a quest needs, no number is shown and the button buys one. "Items for later quests" in settings turns this off.
+
+## After a death
+
+In normal mode, once you release, the step card compares running back to your body with the spirit healer. The healer costs durability and, above level 10, up to ten minutes of resurrection sickness. You can still travel, hand in and pick up quests while sick, so the healer wins when there is enough of that to do near the graveyard and the run is long. While you are sick, the route puts those steps first. When you die twice at one spot, the card offers to come back to that quest later. Right-click the card to hide it. "Advice after a death" in settings turns this off. The sickness times are the Classic ones. In hardcore there is nothing to compare, so it stays quiet.
+
 ## Farming routes
 
 "Farm herbs, ore, skins, cloth or items" in the mode button's menu, "Farming" in the step list's menu, or `/ws farm`. Pick herbs, ore, both, chests, skins, a cloth or a leather, or type a name: a herb or ore ("tin"), or the full name of an item that mobs drop. The window lists the best zones for your level, with the spots, the length of a lap and how far away it is. Go turns the loop into your route; it starts at the nearest stop and goes round until you stop farming.

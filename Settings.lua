@@ -365,6 +365,10 @@ checkbox("Sell card when bags are full", function() return P().sellWhenFull end,
     "When your last bag slot fills, the closest merchant becomes the next step, at any distance. Right-click the card to skip it until a slot has been free again. Needs Vendor and repair.", 1)
 stepper("Vendor when free slots drop to", "minFreeSlots", 0, 16, 1, nil)
 stepper("Session length (0 = off)", "sessionMinutes", 0, 240, 15, "How long you usually play. The route only holds what still fits, and ends at an inn with quests nearby for next time, so you log out rested. Right-click that step to play on. /ws logout 30 does it once.", " min")
+checkbox("Items for later quests", function() return P().keepItems end, function(v) P().keepItems = v; changed(false) end,
+    "Item tooltips and chat tell you to keep what a quest up to five levels ahead needs, grey ones are not sold, and the card and the merchant list say what to buy in town for one.")
+checkbox("Advice after a death", function() return P().deathHelp end, function(v) P().deathHelp = v; changed(false) end,
+    "Normal mode: after you release, the card says whether running back to your body or the spirit healer gets you further, with sickness and repairs counted. While you are sick, steps without fighting come first.")
 checkbox("Time level-ups", function() return P().levelTiming end, function(v) P().levelTiming = v; changed() end,
     "Work out where the route levels you up, plan the visit to your class trainer for right after it, and hand a quest in a little earlier when that gets you the level before a town with new quests.")
 checkbox("Elite quests in groups", function() return P().groupElites end, function(v) P().groupElites = v; changed() end,

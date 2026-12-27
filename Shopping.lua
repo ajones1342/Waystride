@@ -268,7 +268,8 @@ function Sh.SellJunk()
     for bag = 0, 4 do
         for slot = 1, C.GetContainerNumSlots(bag) or 0 do
             local info = C.GetContainerItemInfo(bag, slot)
-            if info and info.quality == 0 and not info.hasNoValue then
+            -- Not what a quest still wants.
+            if info and info.quality == 0 and not info.hasNoValue and not ns.Supplies.For(info.itemID) then
                 C.UseContainerItem(bag, slot)
                 sold = sold + 1
             end
@@ -314,6 +315,20 @@ local function ensurePanel()
     return panel
 end
 
+-- One upgrade, or as many as a later quest needs.
+function Sh.BuyExtra(up)
+    if not up.qty then BuyMerchantItem(up.index, 1) return end
+    buy(up.index, merchantItem(up.index), up.qty, GetMoney and GetMoney() or 0)
+end
+
+-- What is sold here that a quest needs later.
+function Sh.ForQuests()
+    if not ns.profile.keepItems then return {} end
+    local items = {}
+    for i = 1, GetMerchantNumItems and GetMerchantNumItems() or 0 do items[i] = merchantItem(i) end
+    return ns.Supplies.AtMerchant(items)
+end
+
 function Sh.ShowPanel(lines, upgrades)
     local p = ensurePanel()
     if not p then return end
@@ -331,7 +346,7 @@ function Sh.ShowPanel(lines, upgrades)
         b:ClearAllPoints()
         b:SetPoint("TOPLEFT", 8, y)
         b:SetText(string.format("Buy %s (%s)", up.link, up.text))
-        b:SetScript("OnClick", function() BuyMerchantItem(up.index, 1) b:Hide() end)
+        b:SetScript("OnClick", function() Sh.BuyExtra(up) b:Hide() end)
         b:Show()
         y = y - 24
     end
@@ -352,9 +367,12 @@ ns.On("MERCHANT_SHOW", function()
         if #bought > 0 then lines[#lines + 1] = "Bought " .. table.concat(bought, ", ") .. "." end
         local ups = Sh.Upgrades()
         if #ups > 0 then lines[#lines + 1] = "Upgrades sold here:" end
+        local later = Sh.ForQuests()
+        if #later > 0 and #ups == 0 then lines[#lines + 1] = "For your quests:" end
+        for i = #later, 1, -1 do table.insert(ups, 1, later[i]) end
         Sh.ShowPanel(lines, ups)
         if ns.profile.autoQuestChat then
-            for _, l in ipairs(lines) do if l ~= "Upgrades sold here:" then ns.Print(l) end end
+            for _, l in ipairs(lines) do if l ~= "Upgrades sold here:" and l ~= "For your quests:" then ns.Print(l) end end
         end
         ns.Fire("WS_PROGRESS")
     end)

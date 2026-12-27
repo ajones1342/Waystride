@@ -1252,6 +1252,7 @@ local function stepDone(step)
         return (ns.char.trainedLevel or 0) >= S.level
     end
     if step.kind == "vendor" or step.kind == "shop" then return ns.Services.visitedMerchant end
+    if step.kind == "corpse" then return not (UnitIsGhost and UnitIsGhost("player")) end
     if step.kind == "sell" then return not ns.Services.selling end
     if step.kind == "farm" then return step.reached == true end
     if step.kind == "gear" then return ns.GearFinder.Have(step.item) end
@@ -1463,6 +1464,33 @@ function P.PlaceSell(plan)
 end
 
 -- The vendor or mob with the item you are after leads whatever route it is.
+-- After a death: the card with body or spirit healer goes first. While you are sick from
+-- the healer, what needs no fighting does.
+function P.PlaceDeath(plan, tell)
+    if not plan or not ns.Death then return end
+    local steps, changed, level = plan.steps, false, ns.State.level
+    for i = #steps, 1, -1 do if steps[i].kind == "corpse" then table.remove(steps, i) changed = true end end
+    local cap = ns.State.logCap or ns.profile.maxQuestLog
+    local tools = { waits = waitsFor, time = routeTime, fits = function(r) return logFits(r, cap) end }
+    local ok, step = U.Try(ns.Death.Step, steps, level, tools)
+    if not ok then ns.ReportError("after a death", step) step = nil end
+    if step then
+        table.insert(steps, 1, step)
+        changed = true
+    else
+        local sick = ns.profile.deathHelp and #steps > 1 and ns.Death.SickLeft() or 0
+        local from = sick > 30 and Geo.PlayerPoint()
+        if from then
+            local okO, order = U.Try(ns.Death.Order, steps, from, level, sick, tools)
+            if okO and order ~= steps then
+                for i, st in ipairs(order) do steps[i] = st end
+                changed = true
+            end
+        end
+    end
+    if changed and tell then ns.Fire("WS_PLAN_UPDATED", plan) end
+end
+
 function P.PlaceGear(plan)
     for i = #plan.steps, 1, -1 do if plan.steps[i].kind == "gear" then table.remove(plan.steps, i) end end
     local step = ns.GearFinder and not P.turnIn and ns.GearFinder.Step()
@@ -2136,6 +2164,7 @@ function P.Replan(sync, keep)
         end
         P.PlaceGear(result)
         P.PlaceSell(result)
+        P.PlaceDeath(result)
         P.plan = result
         ns.Fire("WS_PLAN_UPDATED", P.plan)
         return
@@ -2186,6 +2215,7 @@ function P.Replan(sync, keep)
         end
         P.PlaceGear(plan)
         P.PlaceSell(plan)
+        P.PlaceDeath(plan)
         if plan.steps[1] then plan.steps[1].headSince = plan.steps[1].headSince or GetTime() end
         ns.Fire("WS_PLAN_UPDATED", plan)
         if P.pending then

@@ -209,7 +209,7 @@ function GetLibQuestieDB() return Lib end
 
 -- Load the addon ------------------------------------------------------------------
 local ns = {}
-local files = { "Core", "Util", "Geo", "Data/TravelData", "Data/Holidays", "Data/Explore", "State", "Harvester", "Data", "NpcIndex", "Holiday", "Filter", "Score", "Danger", "Threat", "Defer", "Learn", "Stall", "Group", "Gear", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Hearth", "Session", "LevelUp", "Gather", "OnTheWay", "Pet", "Cleanup", "Explore", "Focus", "Completionist", "MainQuests", "Party", "Planner", "Travel", "SPF", "Navigation", "UI", "KillsPanel", "GearPanel", "GearFinder", "FinderPanel", "Farm", "FarmPanel", "LogCleanup", "Pace", "PacePanel", "AutoQuest", "Offered", "ItemButton", "TargetButton", "Sounds", "MapPins", "Panels", "Share", "Addons", "Settings", "Commands" }
+local files = { "Core", "Util", "Geo", "Data/TravelData", "Data/Holidays", "Data/Explore", "State", "Harvester", "Data", "NpcIndex", "Holiday", "Filter", "Score", "Danger", "Threat", "Defer", "Learn", "Stall", "Group", "Gear", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Supplies", "Shopping", "Services", "Hearth", "Session", "LevelUp", "Death", "Gather", "OnTheWay", "Pet", "Cleanup", "Explore", "Focus", "Completionist", "MainQuests", "Party", "Planner", "Travel", "SPF", "Navigation", "UI", "KillsPanel", "GearPanel", "GearFinder", "FinderPanel", "Farm", "FarmPanel", "LogCleanup", "Pace", "PacePanel", "AutoQuest", "Offered", "ItemButton", "TargetButton", "Sounds", "MapPins", "Panels", "Share", "Addons", "Settings", "Commands" }
 for _, f in ipairs(files) do
     local chunk = assert(loadfile(f .. ".lua"))
     chunk("Waystride", ns)
@@ -2829,6 +2829,89 @@ end)()
     check(pcall(ns.Fire, "PLAYER_REGEN_ENABLED"), "target: and runs after")
     ns.char.taxi, ns.char.flightNpcs, P.plan = oldTaxi, nil, oldPlan
     ns.profile.flightPathMinutes = 2
+end)()
+
+;(function() -- Items for later quests, and advice after a death
+    local Su, De, Sh, P, Geo, S = ns.Supplies, ns.Death, ns.Shopping, ns.Planner, ns.Geo, ns.State
+    local keep = { wanted = Su.wanted, shops = Su.shops, ready = Su.ready, get = ns.Data.Get, cont = C_Container, item = C_Item, print = ns.Print, said = ns.char.keepSaid, buyItem = BuyMerchantItem,
+                   num = GetMerchantNumItems, info = GetMerchantItemInfo, id = GetMerchantItemID, link = GetMerchantItemLink, money = GetMoney, level = S.level, plan = P.plan, me = Geo.PlayerPoint,
+                   ghost = UnitIsGhost, dead = UnitIsDeadOrGhost, mode = ns.char.mode, incidents = ns.char.incidents, fire = ns.Fire, aura = C_UnitAuras, junk = ns.profile.sellJunk, chat = ns.profile.autoQuestChat, head = ns.Learn.head, active = S.active }
+    local function pt(x, y) return Geo.FromUiMap(1411, x, y or 50) end
+    local rec = { id = 9301, name = "Later On", objectives = { { kind = "item", id = 501, need = 5, how = "kill" } } }
+    local rec2 = { id = 9302, name = "Cold Milk", objectives = { { kind = "item", id = 502, need = 3, how = "vendor" } } }
+    ns.Data.Get = function(id) return id == 9301 and rec or id == 9302 and rec2 or keep.get(id) end
+    Su.wanted, Su.ready = { [501] = { { quest = 9301, level = 13 } }, [502] = { { quest = 9302, level = 12 } } }, true
+    Su.shops = { { item = 502, npc = 77, point = pt(50) } }
+    S.level, S.active = 10, {}
+    check(Su.TooltipLine(501) == "Keep 5: for Later On (level 13)" and Su.TooltipLine(503) == nil, "later items: the tooltip: " .. tostring(Su.TooltipLine(501)))
+    local sold, said = {}, {}
+    ns.profile.sellJunk = true
+    C_Container = { GetContainerNumSlots = function(b) return b == 0 and 2 or 0 end, GetContainerNumFreeSlots = function() return 5, 0 end, UseContainerItem = function(_, s) sold[#sold + 1] = s end,
+        GetContainerItemInfo = function(_, s) return { quality = 0, itemID = s == 1 and 501 or 999, hyperlink = "[x]" } end }
+    check(Sh.SellJunk() == 1 and sold[1] == 2, "later items: a grey one is not sold")
+    ns.Print = function(t) said[#said + 1] = t end
+    ns.char.keepSaid = nil; Su.CheckBags(); Su.CheckBags()
+    check(#said == 1 and said[1]:find("Later On", 1, true), "later items: said once: " .. #said)
+    C_Item = { GetItemCount = function(id) return id == 502 and 1 or 0 end }
+    check(Su.CardLine({ point = pt(51) }):find("buy 2", 1, true) and Su.CardLine({ point = pt(70) }) == nil, "later items: buy it while in town")
+    GetMerchantNumItems, GetMoney = function() return 2 end, function() return 1000 end
+    GetMerchantItemInfo = function(i) return "Milk", nil, 10, 1, -1, true, true, false end
+    GetMerchantItemID, GetMerchantItemLink = function(i) return i == 1 and 502 or 503 end, function() return "[Milk]" end
+    local bought = 0; BuyMerchantItem = function(i, n) if i == 1 then bought = bought + n end end
+    local list = Sh.ForQuests()
+    check(#list == 1 and list[1].qty == 2, "later items: on the merchant's list"); Sh.BuyExtra(list[1])
+    check(bought == 2, "later items: buys what is missing: " .. bought)
+    S.completed[9302] = true; check(#Sh.ForQuests() == 0, "later items: not once the quest is done"); S.completed[9302] = nil
+    rec2.objectives[1].guessed = true; list = Sh.ForQuests()
+    check(list[1] == nil and Su.CardLine({ point = pt(51) }) == nil, "later items: one is enough when the count is not known")
+    rec2.objectives[1].guessed = nil; rec.objectives[1].guessed = true
+    check(Su.TooltipLine(501) == "Keep it: for Later On (level 13)", "later items: a guessed count is not stated"); rec.objectives[1].guessed = nil
+    rec.handIn = 501; check(Su.For(501) == nil, "later items: not for repeatable hand-ins"); rec.handIn = nil
+    ns.profile.keepItems = false; check(Su.TooltipLine(501) == nil and Sh.SellJunk() == 2, "later items: can be off"); ns.profile.keepItems = true
+    ns.Data.Get = keep.get
+    local t = os.clock(); Su.Build(true)
+    check(Su.ready and next(Su.wanted) ~= nil, "later items: built from the quest data")
+    ns.Print = keep.print
+
+    -- Death
+    check(De.Sickness(10) == 0 and De.Sickness(13) == 180 and De.Sickness(40) == 600, "death: sickness by level")
+    ns.Fire = function(e, ...) if e ~= "WS_REPLAN" then keep.fire(e, ...) end end
+    local me = pt(20); Geo.PlayerPoint = function() return me end
+    local dead = true
+    UnitIsGhost = function() return dead end; UnitIsDeadOrGhost = function() return dead end
+    ns.char.mode, ns.char.incidents = "normal", {}
+    local function fight(x) return { kind = "objective", quest = 9401, index = 1, point = pt(x), work = 60 } end
+    local function hand(q, x) return { kind = "turnin", quest = q, point = pt(x), work = 5 } end
+    local function card(steps) P.plan = { steps = steps, quests = {}, seconds = 0, xp = 0 }; P.PlaceDeath(P.plan); return P.plan.steps[1] end
+    De.SetBody(pt(90)); S.level = 10
+    local c = card({ hand(1, 25), fight(25) })
+    check(c.kind == "corpse" and c.choice == "healer" and c.anywhere, "death: far body, work near the graveyard: the healer")
+    check(pcall(ns.UI.Refresh) and ns.UI.InfoLine(c):find("no sickness", 1, true), "death: on the card")
+    De.SetBody(pt(30)); c = card({ fight(35) })
+    check(c.choice == "body" and c.point ~= nil, "death: a short run: the body")
+    S.level = 30; De.SetBody(pt(90)); c = card({ fight(25) })
+    check(c.choice == "body", "death: ten minutes of sickness and only fighting to do: the body")
+    local many = {}; for i = 1, 40 do many[i] = { kind = "turnin", quest = 9500 + i, point = pt(20 + i % 2), work = 15 } end; many[#many + 1] = fight(25)
+    c = card(many); check(c.choice == "healer", "death: enough to hand in meanwhile: the healer")
+    P.PlaceDeath(P.plan); local n = 0; for _, st in ipairs(P.plan.steps) do if st.kind == "corpse" then n = n + 1 end end
+    check(n == 1, "death: one card only")
+    ns.char.mode = "hardcore"; check(card({ fight(35) }).kind == "objective", "death: not in hardcore"); ns.char.mode = "normal"
+    ns.UI.Skip(De.STEP); check(card({ fight(35) }).kind == "objective" and not ns.char.skipped[De.STEP], "death: right-click hides it")
+    De.SetBody(pt(90)); card({ fight(35) }); dead = false; P.Advance(); check(P.plan.steps[1].kind == "objective", "death: gone once you live")
+    C_UnitAuras = { GetPlayerAuraBySpellID = function(id) return id == 15007 and { expirationTime = GetTime() + 300 } or nil end }
+    c = card({ fight(22), hand(9401, 23), hand(1, 40) })
+    check(c.quest == 1 and P.plan.steps[2].kind == "objective" and P.plan.steps[3].quest == 9401, "death: while sick, what needs no fighting first, in a legal order")
+    -- Died twice at one spot: offer to leave the quest
+    ns.Learn.head = { step = fight(22), onSpot = 0, idle = 0, have = 0, start = 0 }; ns.Learn.head.step.quest = 9401
+    P.plan = { steps = { ns.Learn.head.step, hand(1, 40) }, quests = {}, seconds = 0 }
+    check(ns.Stall.Offer() == nil, "death: no offer to leave at first")
+    ns.Stall.Suggest(9401); check(ns.Stall.Offer() ~= nil and ns.Stall.CardLine():find("more than once", 1, true), "death: again and again: offer to come back later"); ns.Stall.Keep(9401)
+    UnitIsGhost, UnitIsDeadOrGhost, C_UnitAuras, Geo.PlayerPoint, ns.Fire, S.active = keep.ghost, keep.dead, keep.aura, keep.me, keep.fire, keep.active
+    ns.char.mode, ns.char.incidents, ns.char.keepSaid, S.level, P.plan, ns.Learn.head = keep.mode, keep.incidents, keep.said, keep.level, keep.plan, keep.head
+    C_Container, C_Item, BuyMerchantItem, GetMerchantNumItems, GetMerchantItemInfo = keep.cont, keep.item, keep.buyItem, keep.num, keep.info
+    GetMerchantItemID, GetMerchantItemLink, GetMoney, ns.profile.sellJunk = keep.id, keep.link, keep.money, keep.junk
+    Su.wanted, Su.shops, Su.ready = keep.wanted, keep.shops, keep.ready
+    De.SetBody(nil)
 end)()
 
 ;(function() -- Level-up timing and the end of a session

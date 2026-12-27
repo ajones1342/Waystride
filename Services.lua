@@ -122,7 +122,7 @@ local function greyItems()
     for bag = 0, 4 do
         for slot = 1, C.GetContainerNumSlots(bag) or 0 do
             local info = C.GetContainerItemInfo(bag, slot)
-            if info and info.quality == 0 and not info.hasNoValue then n = n + 1 end
+            if info and info.quality == 0 and not info.hasNoValue and not ns.Supplies.For(info.itemID) then n = n + 1 end
         end
     end
     return n
