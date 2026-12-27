@@ -83,6 +83,61 @@ function F.HasItem(itemId)
     return ns.Util.Usable(count) and count > 0
 end
 
+-- Items a hand-in quest waits for: [item] = carried. A change plans the route again.
+F.watch = {}
+local function carries(itemId)
+    local has = F.HasItem(itemId)
+    -- Keep the first answer: the bag event compares with it, also when the card asked since.
+    if F.watch[itemId] == nil then F.watch[itemId] = has end
+    return has
+end
+
+-- The container from the parent quest that holds this item and is still in your bags
+-- (Bundle of Reports), or nil.
+local function sealedIn(rec, itemId)
+    if not rec.parent then return nil end
+    local Q = ns.LibQuestieDB.Quest
+    local okS, box = pcall(Q.sourceItemId, rec.parent)
+    local okP, parts = pcall(Q.requiredSourceItems, rec.parent)
+    if not (okS and okP and box and box > 0 and box ~= itemId and type(parts) == "table") then return nil end
+    for _, part in ipairs(parts) do
+        if part == itemId then return carries(box) and box or nil end
+    end
+end
+
+-- The container to open before this hand-in quest can be done, or nil.
+function F.ToOpen(rec)
+    for _, itemId in ipairs(rec and rec.handIn or {}) do
+        if not carries(itemId) then
+            local box = sealedIn(rec, itemId)
+            if box then return box end
+        end
+    end
+end
+
+-- Hand-in quests: only while you carry what they take, and not again once the bigger
+-- quest has what it needed from this NPC.
+function F.HandInCheck(rec)
+    if not rec.handIn then return true end
+    local parent = rec.parent and ns.Data.Get(rec.parent)
+    local active = rec.parent and ns.State.active[rec.parent]
+    if parent and active and rec.start and rec.start.npc then
+        if active.complete then return false, "already handed in for " .. tostring(parent.name) end
+        for i, o in ipairs(parent.objectives or {}) do
+            local have = active.objectives and active.objectives[i]
+            if o.sourceNpc == rec.start.npc and have and have.finished then
+                return false, "already handed in for " .. tostring(parent.name)
+            end
+        end
+    end
+    for _, itemId in ipairs(rec.handIn) do
+        if not carries(itemId) and not sealedIn(rec, itemId) then
+            return false, "you do not carry " .. tostring(ns.Data.ItemName(itemId) or "the item it takes")
+        end
+    end
+    return true
+end
+
 local function spellKnown(spellId)
     if C_SpellBook and C_SpellBook.IsSpellKnown then return C_SpellBook.IsSpellKnown(spellId) end
     if IsSpellKnown then return IsSpellKnown(spellId) end
@@ -239,6 +294,8 @@ function F.Check(id, level, allowGrey)
     if not preSingleOk(rec.preSingle) then return false, "prerequisite" end
     if not rec.preSingle and not preGroupOk(rec.preGroup) then return false, "prerequisites" end
     if rec.parent and not inLog(rec.parent) then return false, "parent not active" end
+    local okItems, missing = F.HandInCheck(rec)
+    if not okItems then return false, missing end
     if rec.next and (done(rec.next) or inLog(rec.next)) then return false, "follow-up done" end
     if anyDoneOrActive(rec.exclusive) then return false, "exclusive" end
     if rec.breadcrumbFor and (done(rec.breadcrumbFor) or inLog(rec.breadcrumbFor)) then return false, "breadcrumb target done" end

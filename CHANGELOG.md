@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fixed: repeatable hand-in quests (Warsong Scout Update) were routed without the item they take, and again after they were done. They now join only while you carry it, and the step card says which bundle to open when it is still packed.
 - Inn suggestions where you quest: a stop to set your Hearthstone at an inn on the way when the route keeps you around it and your Hearthstone is set far away. On by default, "Suggest an inn where you quest" in settings turns it off.
 - Farming routes ("Farming" in the menus or `/ws farm`): loops for herbs, ore, chests, skins, cloth, or an item that mobs drop. Pick what to farm, see the best zones for your level and skill, and Go makes the loop your route, lap after lap. "wool 40" stops once you have 40.
 - Gear finder ("Find upgrades" in the gear window, the menu or `/ws gear find`): upgrades you could go and get now from quests, dungeons, vendors and rare mobs, rated for your spec, the biggest first. Go puts one at the front of your route, with the quests that lead to it. Filter by slot and source.

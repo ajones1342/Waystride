@@ -93,4 +93,22 @@ ns.On("QUEST_DETAIL", function()
     if id and id > 0 then OF.Seen(npcId(), { [id] = true }) end
 end)
 
+-- A quest you do not have that opens straight on its turn-in page, without what it
+-- takes: there is nothing to accept yet.
+ns.On("QUEST_PROGRESS", function()
+    local id = GetQuestID and GetQuestID()
+    if not id or id <= 0 or ns.State.active[id] or not IsQuestCompletable or IsQuestCompletable() then return end
+    local rec = ns.Data.Get(id)
+    -- Hand-in quests go by your bags (Filter.lua).
+    if not rec or rec.handIn or store()[id] then return end
+    store()[id] = { level = ns.State.level, done = completedCount(), npc = npcId() }
+    for _, st in ipairs(ns.Planner.plan and ns.Planner.plan.steps or {}) do
+        if st.kind == "pickup" and st.quest == id then
+            ns.Print(string.format("%s needs something you do not have yet. Setting it aside until you level or finish another quest.", rec.name or id))
+            ns.Fire("WS_REPLAN", "not offered")
+            return
+        end
+    end
+end)
+
 ns.loaded.Offered = true

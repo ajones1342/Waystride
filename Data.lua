@@ -361,6 +361,18 @@ function D.Get(id)
     end
     rec.finish = locate(v[3], rec.start and rec.start.area) or (rec.start and Geo.Copy(rec.start))
     rec.objectives = buildObjectives(id, rec.start)
+    -- Repeatable quests that only take items with no known place to get them are offered
+    -- just while you carry those (Warsong Report): Filter.lua checks your bags.
+    if (tonumber(readQuest(id, "specialFlags")) or 0) % 2 == 1 and #rec.objectives > 0 then
+        local items = {}
+        for i, o in ipairs(rec.objectives) do
+            if o.kind ~= "item" or o.point or not o.id then items = nil break end
+            items[i] = o.id
+        end
+        rec.handIn = items
+        -- One of several errands of a bigger quest: one item each.
+        if items and rec.parent then for _, o in ipairs(rec.objectives) do o.need = 1 end end
+    end
 
     local base = xpDb[id]
     if base and base[1] and base[1] > 0 and base[2] and base[2] > 0 then

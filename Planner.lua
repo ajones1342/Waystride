@@ -1068,6 +1068,8 @@ function P.Parts(step)
             return name, "Use " .. (rec and rec.startItemName or "the quest item") .. " to accept"
         end
         local tail = P.UnlockNote(step)
+        local box = rec and rec.handIn and ns.Filter.ToOpen(rec)
+        if box then return name, "Open the " .. tostring(ns.Data.ItemName(box)) .. " in your bags, then talk to " .. tostring(who or "the quest giver") end
         if who then return name, (isObject and "Accept at " or "Accept from ") .. who .. tail end
         return name, "Accept" .. tail
     end

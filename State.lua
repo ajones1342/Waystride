@@ -186,7 +186,17 @@ ns.On("BAG_UPDATE_DELAYED", function()
     end
     if count ~= S.startItemCount then
         S.startItemCount = count
+        wipe(ns.Filter.watch)
         ns.Fire("WS_REPLAN", "bags")
+        return
+    end
+    -- The same for items a hand-in quest takes.
+    for itemId, had in pairs(ns.Filter.watch) do
+        if ns.Filter.HasItem(itemId) ~= had then
+            wipe(ns.Filter.watch)
+            ns.Fire("WS_REPLAN", "bags")
+            return
+        end
     end
 end)
 

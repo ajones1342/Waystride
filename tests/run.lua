@@ -2831,6 +2831,48 @@ end)()
     ns.profile.flightPathMinutes = 2
 end)()
 
+;(function() -- Hand-in quests: only with their item in your bags
+    local F, D, S, Q, P = ns.Filter, ns.Data, ns.State, ns.LibQuestieDB.Quest, ns.Planner
+    local keep = { count = C_Item.GetItemCount, get = D.Get, active = S.active, src = Q.sourceItemId, parts = Q.requiredSourceItems, print = ns.Print,
+                   fire = ns.Fire, comp = IsQuestCompletable, qid = GetQuestID, plan = P.plan, item = D.ItemName, off = ns.char.notOffered }
+    local bag = {}
+    C_Item.GetItemCount = function(id) return bag[id] or 0 end
+    Q.sourceItemId, Q.requiredSourceItems = function() return 901 end, function() return { 900 } end
+    local parent = { id = 9100, name = "The Reports", objectives = { { kind = "item", id = 910, sourceNpc = 301 }, { kind = "item", id = 911, sourceNpc = 302 } } }
+    local errand = { id = 9101, name = "Scout Update", parent = 9100, handIn = { 900 }, start = { npc = 301, name = "Scout" }, objectives = {} }
+    D.Get = function(id) return id == 9100 and parent or id == 9101 and errand or keep.get(id) end
+    D.ItemName = function(id) return id == 901 and "Bundle" or "Report" end
+    S.active = { [9100] = { objectives = { { finished = false }, { finished = false } } } }
+    F.watch = {}
+    local ok, why = F.HandInCheck(errand)
+    check(not ok and why == "you do not carry Report", "hand-in: left out without the item: " .. tostring(why))
+    check(F.HandInCheck({ id = 1 }) == true, "hand-in: other quests are not touched")
+    local step = { quest = 9101, kind = "pickup", point = { name = "Scout", who = "npc" } }
+    local fired; ns.Fire = function(e, r) if e == "WS_REPLAN" then fired = r end end
+    bag[901] = 1
+    keep.fire("BAG_UPDATE_DELAYED"); check(fired == "bags", "hand-in: getting the bundle plans again"); fired = nil
+    check(F.HandInCheck(errand) and F.ToOpen(errand) == 901, "hand-in: the item is still in its bundle")
+    check(select(2, P.Parts(step)) == "Open the Bundle in your bags, then talk to Scout", "hand-in: the card says to open it: " .. tostring(select(2, P.Parts(step))))
+    check(F.watch[901] == true and F.watch[900] == false, "hand-in: both are watched")
+    bag[901], bag[900] = nil, 1
+    check(F.HandInCheck(errand) and F.ToOpen(errand) == nil and select(2, P.Parts(step)) == "Accept from Scout", "hand-in: ready once it is open")
+    check(F.watch[900] == false, "hand-in: a look at the card does not hide the change from the bag event")
+    keep.fire("BAG_UPDATE_DELAYED"); check(fired == "bags" and next(F.watch) == nil, "hand-in: opening the bundle plans again: " .. tostring(fired))
+    S.active[9100].objectives[1].finished = true; check(not F.HandInCheck(errand), "hand-in: not again after this NPC got theirs")
+    S.active[9100].objectives[1].finished = false; S.active[9100].complete = true; check(not F.HandInCheck(errand), "hand-in: not when the bigger quest is finished")
+    ns.Fire = keep.fire
+    -- A turn-in page for a quest you do not have, without what it takes.
+    ns.Print = function() end
+    ns.char.notOffered = {}; S.active = {}
+    GetQuestID, IsQuestCompletable = function() return 1 end, function() return false end
+    P.plan = { steps = {}, quests = {}, seconds = 0, xp = 0 }
+    ns.Fire("QUEST_PROGRESS"); check(ns.char.notOffered[1] ~= nil, "turn-in page only: set aside")
+    ns.char.notOffered = {}; IsQuestCompletable = function() return true end
+    ns.Fire("QUEST_PROGRESS"); check(ns.char.notOffered[1] == nil, "turn-in page with the items: kept")
+    C_Item.GetItemCount, D.Get, S.active, Q.sourceItemId, Q.requiredSourceItems, ns.Print = keep.count, keep.get, keep.active, keep.src, keep.parts, keep.print
+    IsQuestCompletable, GetQuestID, P.plan, D.ItemName, ns.char.notOffered, F.watch = keep.comp, keep.qid, keep.plan, keep.item, keep.off, {}
+end)()
+
 ;(function() -- Hearthstone advice, quest log cleanup, route line
     local He, Lc, MP, P, Geo = ns.Hearth, ns.LogCleanup, ns.MapPins, ns.Planner, ns.Geo
     local keep = { count = C_Item.GetItemCount, cost = Geo.TravelTime, wait = ns.Graph.HearthWait, near = ns.Services.NearRoute, plan = P.plan,
