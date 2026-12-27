@@ -254,6 +254,9 @@ stepper("Learn flight paths within", "flightPathMinutes", 0, 10, 1,
     "Stop at a flight master you do not know yet when it adds at most this much time to the route. 0 turns it off. Right-click the card to leave one out.", " min")
 stepper("Suggest an inn when it saves", "hearthMinutes", 0, 20, 1,
     "Add a stop to set your Hearthstone at an inn on the way when using it from there saves at least this much time later. 0 turns it off. Right-click the card to leave that inn out.", " min")
+checkbox("Suggest an inn where you quest", function() return P().hearthHub end,
+    function(v) P().hearthHub = v ns.Fire("WS_REPLAN", "settings") end,
+    "Add a stop to set your Hearthstone at an inn on the way when you will be questing around it for a while and your Hearthstone is set far away. Right-click the card to leave that inn out.")
 checkbox("Warn when a recommended addon is missing", function() return P().addonWarnings end,
     function(v) P().addonWarnings = v end,
     "At login, say when Shortest Path Forever or Legacy Forever is not installed or turned off. /ws addons ignore <name> leaves out one.")

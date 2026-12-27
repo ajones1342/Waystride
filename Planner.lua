@@ -967,13 +967,21 @@ end
 
 -- Where an extra stop costs least in a finished route, and the seconds it adds.
 -- Running quest timers and training first keep their place at the front.
-local function cheapestSpot(steps, stop, from, level)
+-- With `slack`, the first spot that costs at most that much more than the cheapest.
+local function cheapestSpot(steps, stop, from, level, slack)
     local first = P.AfterTimers(steps)
     if steps[first] and ns.Services.LeadsRoute(steps[first]) then first = first + 1 end
     local at, cost
+    local costs = {}
     for pos = first, #steps + 1 do
         local d = insertDelta(steps, pos, stop, from, level)
+        costs[pos] = d
         if not cost or d < cost then at, cost = pos, d end
+    end
+    if slack and at then
+        for pos = first, at do
+            if costs[pos] <= cost + slack then return pos, costs[pos] end
+        end
     end
     return at, cost
 end
@@ -982,7 +990,7 @@ end
 function P.AddInn(plan, from, level)
     if not ns.Hearth or (plan.questSteps or 0) == 0 then return end
     local steps = plan.steps
-    local ok, best = U.Try(ns.Hearth.Suggest, steps, from, level, function(stop) return cheapestSpot(steps, stop, from, level) end)
+    local ok, best = U.Try(ns.Hearth.Suggest, steps, from, level, function(stop, slack) return cheapestSpot(steps, stop, from, level, slack) end)
     if not ok then ns.ReportError("Hearthstone advice", best) return end
     if not best then return end
     table.insert(steps, best.index, best.stop)

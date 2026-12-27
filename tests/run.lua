@@ -2843,7 +2843,7 @@ end)()
     local wait = 0
     ns.Graph.HearthWait = function() return wait end
     ns.Services.NearRoute = function(_, _, _, _, _, _, skip) local m = { npc = 301, point = inn } return skip(m) and {} or { m } end
-    ns.char.hearth, ns.char.innSkip, ns.profile.hearthMinutes = nil, nil, 5
+    ns.char.hearth, ns.char.innSkip, ns.profile.hearthMinutes, ns.profile.hearthHub = nil, nil, 5, false
     local index = 2
     local function suggest() return He.Suggest(steps, me, 10, function() return index, 20 end) end
     local s = suggest()
@@ -2855,6 +2855,24 @@ end)()
     ns.char.hearth = { map = 1411, mx = 14, my = 50, name = "Close by" }; check(suggest() == nil, "hearth: already set close to there")
     ns.char.hearth = { map = 1411, mx = 13, my = 50, name = "Here" }; check(He.BoundAt(inn) and suggest() == nil, "hearth: already set at that inn")
     ns.char.hearth = nil; He.Skip(301); check(suggest() == nil, "hearth: a skipped inn stays out"); He.Unskip(); check(suggest() ~= nil, "hearth: unskip brings it back")
+    ;(function() -- an inn you quest around
+        local first = steps
+        ns.profile.hearthMinutes, ns.profile.hearthHub = 0, true
+        steps = { { quest = 1, kind = "pickup", point = a, work = 5 }, { quest = 1, kind = "objective", point = pt(20), work = 1500 }, { quest = 1, kind = "turnin", point = back, work = 5 } }
+        local h = suggest()
+        check(h and h.stop.around and h.stop.action:find("quest around here for about 27 min", 1, true), "hearth hub: suggested, with the time: " .. tostring(h and h.stop.action))
+        wait = 3600; check(suggest() ~= nil, "hearth hub: also while on cooldown"); wait = nil; check(suggest() == nil, "hearth hub: not without a Hearthstone"); wait = 0
+        steps[2].work = 700; check(suggest() == nil, "hearth hub: too short a stay"); steps[2].work = 1500
+        steps[3].kind = "objective"; check(suggest() == nil, "hearth hub: nothing to hand in there later"); steps[3].kind = "turnin"
+        ns.char.hearth = { map = 1411, mx = 40, my = 50 }; check(suggest() == nil, "hearth hub: your own inn is close enough")
+        ns.char.hearth = { map = 1412, mx = 99, my = 50 }; check(suggest() ~= nil, "hearth hub: your own inn is far away"); ns.char.hearth = nil
+        check(He.Suggest(steps, me, 10, function() return 2, 130 end) == nil, "hearth hub: too far out of the way")
+        steps[4] = { quest = 2, kind = "turnin", point = pt(99), work = 5 }; ns.char.hearth = { map = 1411, mx = 98, my = 50 }
+        check(suggest() == nil, "hearth hub: your Hearthstone saves a long trip where it is"); steps[4], ns.char.hearth = nil, nil
+        He.Skip(301); check(suggest() == nil, "hearth hub: a skipped inn stays out"); He.Unskip()
+        ns.profile.hearthHub = false; check(suggest() == nil, "hearth hub: can be turned off")
+        ns.profile.hearthMinutes, ns.profile.hearthHub, steps = 5, true, first
+    end)()
     Geo.TravelTime, ns.Graph.HearthWait, ns.Services.NearRoute = keep.cost, keep.wait, keep.near
     P.plan = { steps = { s.stop }, quests = {}, seconds = 0, xp = 0 }
     check(pcall(ns.UI.Refresh), "hearth: the card draws")

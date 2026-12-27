@@ -118,6 +118,7 @@ ns.defaults = {
         sellWhenFull = true,      -- bags full: the closest merchant goes to the front of the route
         minFreeSlots = 3,
         flightPathMinutes = 2,    -- learn flight paths that cost at most this many extra minutes (0: off)
+        hearthHub = true,         -- suggest an inn the route keeps coming back to
         hearthMinutes = 5,        -- suggest an inn to set the Hearthstone at when it saves this many minutes (0: off)
         targetButton = true,      -- a button (and key) that targets the current step's mob or NPC
         targetMark = false,       -- it also puts a skull on the mob

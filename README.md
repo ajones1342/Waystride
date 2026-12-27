@@ -359,7 +359,11 @@ Below that, what you earned in each route mode, compared with your average (high
 
 ## Hearthstone advice
 
-When the route passes an inn and using your Hearthstone from there would save at least 5 minutes later on, a stop is added to set it ("Suggest an inn when it saves" in settings, 0 turns it off). It takes the cooldown and where the Hearthstone is set now into account. Setting it is always your click. Right-click the card to leave that inn out.
+When the route passes an inn and using your Hearthstone from there would save at least 5 minutes later on, a stop is added to set it ("Suggest an inn when it saves" in settings, 0 turns it off). It takes the cooldown and where the Hearthstone is set now into account.
+
+An inn is also suggested when you will be questing around it: the route stays near it for at least 20 minutes and comes back to hand quests in, the stop adds at most 2 minutes, and your Hearthstone is set more than 10 minutes away. "Suggest an inn where you quest" in settings turns this off.
+
+Setting it is always your click. Right-click the card to leave that inn out.
 
 ## Quest log cleanup
 
