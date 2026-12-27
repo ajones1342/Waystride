@@ -347,6 +347,9 @@ stepper("Danger cost, normal mode", "riskNormal", 0, 100, 10, "How much a quest'
 stepper("Danger cost, hardcore", "riskHardcore", 0, 100, 10, "How much a quest's danger lowers its rank in hardcore. Higher is safer and slower.", "%")
 stepper("Hardcore danger ceiling", "hardcoreMaxDanger", 20, 100, 5, "Hardcore never routes a quest whose danger is at or above this (0-100).")
 stepper("Dungeon lockout hours", "lockoutHours", 0, 72, 1, "Hours a dungeon stays locked after you enter it. Classic Hardcore uses 24. 0 stops tracking.")
+cycler("Avoid danger on the way", { "hardcore", "always", "off" }, { "Hardcore", "Always", "Off" },
+    function() return P().saferWalks or "hardcore" end, function(v) P().saferWalks = v; ns.Threat.Invalidate(); changed() end,
+    "Plan walks away from mobs well above your level, elites, the other side's guards and places where you died or nearly did. Only where they spawn is known, not patrols or walls, so keep looking.")
 checkbox("Rest warnings", function() return P().restWarning end, function(v) P().restWarning = v; changed(false) end,
     "Say \"Rest first\" on the current step when health or mana is low.")
 

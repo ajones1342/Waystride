@@ -91,6 +91,14 @@ When health or mana is low before a fight, the step card says "Rest first". In h
 
 Near-deaths and deaths are kept in the Log tab and shared with every character on your account through the danger score. Export your data to share them with friends.
 
+### Danger on the way
+
+The walk between two stops counts too. Waystride knows where mobs spawn, so it marks the places near mobs three or more levels above you, elites, the other side's guards, and spots where a character on this account died or had a close call. Walking through them costs extra when the route is put together: stops are ordered to avoid them, and quests behind them have to be worth it. The times you see leave that extra out.
+
+The step card says "On the way: ..." with the worst thing on the straight line to your step. When you use the game's waypoint, TomTom or Waystride's own arrow, it first points to a spot beside the camp when that avoids most of the danger. Shortest Path Forever finds its own way, so with it you get the safer order and the warning only.
+
+This uses spawn points. Patrols, walls and hills are not known, so it lowers the risk and does not remove it. "Avoid danger on the way" in settings is on in hardcore by default, and can be always on or off. A safer route can hold a little less XP.
+
 ## Dungeons
 
 The Dungeons tab ranks the dungeons for your level by the XP of the quests you can do now plus the run's kill XP, and lists what to pick up before you go. "Prepare" adds those pickups to the route, ending at the entrance. Lockouts are tracked from the time you enter; Classic Hardcore locks each dungeon for 24 hours below level 60, and the lockout hours are a setting in case Forever differs. Dungeon quests in your log are handed in once complete.

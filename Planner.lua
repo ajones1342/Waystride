@@ -429,10 +429,29 @@ local function tidy(steps, from, level, cap)
     return changed
 end
 
+-- Dangerous walks cost extra while a route is put together (Threat.lua). The times shown
+-- are the real ones, without that.
+local function realTimes(plan)
+    local Th = ns.Threat
+    if not plan or not plan.steps or not Th or not Th.Active() then return plan end
+    local level = ns.State.level
+    local feared = routeTime(plan.steps, P.from, level)
+    Th.plain = true
+    local ok, err = pcall(function()
+        plan.seconds = math.max(0, plan.seconds - (feared - routeTime(plan.steps, P.from, level)))
+        if plan.steps[1] and plan.steps[1].eta then setEtas(plan.steps, P.from, level) end
+    end)
+    Th.plain = false
+    if not ok then ns.ReportError("route times", err) end
+    return plan
+end
+
+function P.Build(opts) return realTimes(P.BuildRoute(opts)) end
+
 -- opts.keep: keep the current route's order and only add or drop quests, so the
 -- route does not reshuffle while you play. A full rebuild happens for settings,
 -- skips and /ws replan.
-function P.Build(opts)
+function P.BuildRoute(opts)
     opts = opts or {}
     -- opts.style: a trial route in that mode, for P.Compare. It ignores whatever you
     -- picked by hand and the current route, and leaves both alone.

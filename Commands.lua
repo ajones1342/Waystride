@@ -68,7 +68,7 @@ local function setNumber(key, v, lo, hi)
     ns.Fire("WS_REPLAN", "setting")
 end
 
-local MODULES = { "Core", "Util", "Geo", "State", "Harvester", "Data", "NpcIndex", "Filter", "Score", "Danger", "Learn", "Stall", "Group",
+local MODULES = { "Core", "Util", "Geo", "State", "Harvester", "Data", "NpcIndex", "Filter", "Score", "Danger", "Threat", "Learn", "Stall", "Group",
     "Gear", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Hearth", "Gather", "Completionist", "Main", "Party", "Planner", "Travel", "SPF", "Navigation", "UI", "GearPanel", "GearFinder", "FinderPanel", "Farm", "FarmPanel", "LogCleanup", "Pace", "PacePanel", "AutoQuest", "ItemButton", "TargetButton", "Sounds",
     "MapPins", "Panels", "Share", "Settings", "Commands" }
 

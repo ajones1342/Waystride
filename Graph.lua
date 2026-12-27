@@ -169,6 +169,8 @@ local function search(a, speed, useHearth, level)
         end
         return top
     end
+    -- Walking inside a zone, with what is dangerous on the way.
+    local function risk(p, q, zone) return ns.Threat and level and ns.Threat.Extra(p, q, zone, level) or 0 end
     local function relax(n, d, from, kind)
         if not dist[n] or d < dist[n] then
             dist[n], prev[n], how[n] = d, from, kind
@@ -176,7 +178,7 @@ local function search(a, speed, useHearth, level)
         end
     end
     for _, v in ipairs(zoneIn[a.map] or {}) do
-        relax(v, Geo.Distance(a, v.pt) / speed, "start", "walk")
+        relax(v, Geo.Distance(a, v.pt) / speed + risk(a, v.pt, a.map), "start", "walk")
     end
     if useHearth and G.hearthNode then relax(G.hearthNode, HEARTH_SECONDS, "start", "hearth") end
     while #heap > 0 do
@@ -187,7 +189,8 @@ local function search(a, speed, useHearth, level)
                 -- Zones well above your level cost more to walk through (more in hardcore).
                 local factor = (ns.Danger and level) and ns.Danger.ZoneWalkFactor(z, level) or 1
                 for _, v in ipairs(zoneIn[z] or {}) do
-                    if v ~= u then relax(v, d + factor * Geo.Distance(u.pt, v.pt) / speed, u, "walk") end
+                    -- A zone far above your level already costs more all over.
+                    if v ~= u then relax(v, d + factor * Geo.Distance(u.pt, v.pt) / speed + (factor > 1 and 0 or risk(u.pt, v.pt, z)), u, "walk") end
                 end
             end
             for _, e in ipairs(u.edges) do relax(e.node, d + e.cost, u, e.kind) end
@@ -197,7 +200,7 @@ local function search(a, speed, useHearth, level)
 end
 
 local function rowKey(speed, useHearth, level)
-    return (useHearth and "h" or "w") .. speed .. ":" .. tostring(level) .. ns.GetMode()
+    return (useHearth and "h" or "w") .. speed .. ":" .. tostring(level) .. ns.GetMode() .. (ns.Threat and ns.Threat.plain and "p" or "")
 end
 
 local function row(a, speed, useHearth, level)
@@ -222,6 +225,7 @@ function G.Cost(a, b, level, useHearth)
     local speed = Geo.GroundSpeed(level)
     if not G.built then G.Build() end
     local straight = (a.c == b.c) and Geo.Distance(a, b) / speed or math.huge
+    if a.map and a.map == b.map and straight < math.huge and ns.Threat then straight = straight + ns.Threat.Extra(a, b, a.map, level) end
     if a.map and a.map == b.map and not useHearth then return straight end
     if not (a.map and b.map and (zoneIn[a.map] or (useHearth and G.hearthNode))) then
         if straight < math.huge then return straight end
@@ -236,7 +240,9 @@ function G.Cost(a, b, level, useHearth)
     for _, n in ipairs(nodes) do
         local d = r.dist[n]
         if d and hasZone(n.outZ, b.map) then
-            local t = d + (ns.Danger and ns.Danger.ZoneWalkFactor(b.map, level) or 1) * Geo.Distance(n.pt, b) / speed
+            local factor = ns.Danger and ns.Danger.ZoneWalkFactor(b.map, level) or 1
+            local t = d + factor * Geo.Distance(n.pt, b) / speed
+            if t < best and factor == 1 and ns.Threat then t = t + ns.Threat.Extra(n.pt, b, b.map, level) end
             if t < best - 0.01 then best, bestNode = t, n end
         end
     end

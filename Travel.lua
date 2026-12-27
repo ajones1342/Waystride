@@ -131,7 +131,11 @@ function T.ArrowTarget(step)
             local nextHop = hops[i + 1]
             local near = me and Geo.Distance(me, n.pt) <= NEAR_NODE
             if not near then
-                if n.kind == "pass" then return n.pt, capital(n.label) end
+                if n.kind == "pass" then
+                    local around = i == 1 and ns.Threat.Via(n.pt)
+                    if around then return around, "Go around: danger ahead" end
+                    return n.pt, capital(n.label)
+                end
                 if n.kind == "flight" then return n.pt, capital(n.label) .. (nextHop and hopText(nextHop) and (", " .. hopText(nextHop)) or "") end
                 if RIDES[n.kind] then return n.pt, capital(n.label) end
                 return n.pt, ns.Planner.Describe(step)
@@ -141,6 +145,8 @@ function T.ArrowTarget(step)
             end
         end
     end
+    local around = #hops == 0 and not step.anywhere and ns.Threat.Via(step.point)
+    if around then return around, "Go around: danger ahead" end
     return step.point, ns.Planner.Describe(step)
 end
 

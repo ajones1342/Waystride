@@ -209,7 +209,7 @@ function GetLibQuestieDB() return Lib end
 
 -- Load the addon ------------------------------------------------------------------
 local ns = {}
-local files = { "Core", "Util", "Geo", "Data/TravelData", "Data/Holidays", "Data/Explore", "State", "Harvester", "Data", "NpcIndex", "Holiday", "Filter", "Score", "Danger", "Defer", "Learn", "Stall", "Group", "Gear", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Hearth", "Gather", "OnTheWay", "Pet", "Cleanup", "Explore", "Focus", "Completionist", "MainQuests", "Party", "Planner", "Travel", "SPF", "Navigation", "UI", "KillsPanel", "GearPanel", "GearFinder", "FinderPanel", "Farm", "FarmPanel", "LogCleanup", "Pace", "PacePanel", "AutoQuest", "Offered", "ItemButton", "TargetButton", "Sounds", "MapPins", "Panels", "Share", "Addons", "Settings", "Commands" }
+local files = { "Core", "Util", "Geo", "Data/TravelData", "Data/Holidays", "Data/Explore", "State", "Harvester", "Data", "NpcIndex", "Holiday", "Filter", "Score", "Danger", "Threat", "Defer", "Learn", "Stall", "Group", "Gear", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Hearth", "Gather", "OnTheWay", "Pet", "Cleanup", "Explore", "Focus", "Completionist", "MainQuests", "Party", "Planner", "Travel", "SPF", "Navigation", "UI", "KillsPanel", "GearPanel", "GearFinder", "FinderPanel", "Farm", "FarmPanel", "LogCleanup", "Pace", "PacePanel", "AutoQuest", "Offered", "ItemButton", "TargetButton", "Sounds", "MapPins", "Panels", "Share", "Addons", "Settings", "Commands" }
 for _, f in ipairs(files) do
     local chunk = assert(loadfile(f .. ".lua"))
     chunk("Waystride", ns)
@@ -2829,6 +2829,61 @@ end)()
     check(pcall(ns.Fire, "PLAYER_REGEN_ENABLED"), "target: and runs after")
     ns.char.taxi, ns.char.flightNpcs, P.plan = oldTaxi, nil, oldPlan
     ns.profile.flightPathMinutes = 2
+end)()
+
+;(function() -- Danger on the way
+    local T, NI, G, Geo = ns.Threat, ns.NpcIndex, ns.Graph, ns.Geo
+    local mode, spawns, z, spots, me = ns.char.mode, ns.LibQuestieDB.Npc.spawns, nil, ns.harvest.dangerSpots, Geo.PlayerPoint
+    local area = Geo.AreaForUiMap(1411)
+    z = NI.byZone[area]
+    local ready = NI.ready
+    NI.ready = true
+    NI.byZone[area] = { hostile = { 99001, 99004 }, elite = { 99002 }, service = { 99003 } }
+    NI.info[99001] = { min = 15, max = 15, rank = 0 }
+    NI.info[99002] = { min = 9, max = 9, rank = 1 }
+    NI.info[99003] = { min = 55, max = 55, rank = 0, friendly = "H" }
+    NI.info[99004] = { min = 11, max = 11, rank = 0 }
+    ns.LibQuestieDB.Npc.spawns = function(id)
+        if id == 99001 then return { [area] = { { 50, 50 }, { 51, 51 }, { 49, 49 }, { 50, 52 } } } end
+        if id == 99002 then return { [area] = { { 50, 80 } } } end
+        if id >= 99003 and id <= 99004 then return { [area] = { { 30, 20 }, { 40, 20 }, { 50, 20 } } } end
+        return spawns(id)
+    end
+    ns.harvest.dangerSpots = {}
+    ns.char.mode = "hardcore"
+    T.Invalidate()
+    local function pt(x, y) return Geo.FromUiMap(1411, x, y) end
+    local a, b = pt(20, 50), pt(80, 50)
+    local walk = 600 / Geo.GroundSpeed(10)
+    local cost = G.Cost(a, b, 10, false)
+    check(cost > walk + 30, "threat: a camp on the way costs extra: " .. cost)
+    check(math.abs(G.Cost(pt(20, 20), pt(80, 20), 10, false) - walk) < 0.1, "threat: your own guards and mobs of your level do not")
+    check(G.Cost(pt(20, 80), pt(80, 80), 10, false) > walk + 20, "threat: an elite does")
+    check(G.Cost(pt(47, 50), pt(53, 50), 10, false) < 10, "threat: a short walk is free")
+    T.plain = true; check(math.abs(G.Cost(a, b, 10, false) - walk) < 0.1, "threat: real times leave it out"); T.plain = false
+    ns.State.faction, z.f = "Alliance", ns.State.faction
+    T.Invalidate(); check(G.Cost(pt(20, 20), pt(80, 20), 10, false) > walk + 20, "threat: the other side's guards do")
+    ns.State.faction, z.f = z.f, nil; T.Invalidate()
+    ns.char.mode = "normal"; check(math.abs(G.Cost(a, b, 10, false) - walk) < 0.1, "threat: off in normal mode by default")
+    ns.profile.saferWalks = "always"; check(G.Cost(a, b, 10, false) > walk + 30, "threat: or always"); ns.profile.saferWalks = "hardcore"
+    ns.char.mode = "hardcore"
+    check(G.Cost(pt(20, 50), pt(80, 50), 14, false) < walk + 0.1, "threat: gone once you outgrow it")
+    local v = T.Around(a, b, 10)
+    check(v and math.abs(v.y - a.y) + math.abs(v.x - a.x) > 50 and math.abs(v.my - 50) >= 6 and v.my < 73, "threat: a way around: " .. tostring(v and v.mx) .. " " .. tostring(v and v.my))
+    local back = v and pt(v.mx, v.my)
+    check(back and Geo.Distance(back, v) < 0.1, "threat: with the right map spot")
+    check(T.Around(pt(20, 20), pt(80, 20), 10) == nil, "threat: no detour without danger")
+    local spot = a; Geo.PlayerPoint = function() return spot end
+    local p1 = T.Via(b); check(p1 ~= nil and T.Via(b) == p1, "threat: the arrow keeps its way around")
+    check(ns.Travel.ArrowTarget({ kind = "turnin", quest = 1, point = b }) == p1, "threat: the arrow points there")
+    spot = p1; check(T.Via(b) == nil, "threat: then on to the step"); spot = a
+    check(T.CardLine({ point = b }):find("level 15", 1, true), "threat: on the card")
+    ns.harvest.dangerSpots = { { map = 1411, mx = 50, my = 35, level = 10, death = true } }
+    ns.Fire("WS_INCIDENT", "death")
+    check(G.Cost(pt(20, 35), pt(80, 35), 10, false) > walk + 50 and T.CardLine({ point = pt(20, 35) }) == nil, "threat: where a character died")
+    ns.harvest.dangerSpots, ns.char.mode, Geo.PlayerPoint, ns.LibQuestieDB.Npc.spawns, NI.byZone[area], NI.ready = spots, mode, me, spawns, z, ready
+    for id = 99001, 99004 do NI.info[id] = nil end
+    T.Invalidate(); T.Via(nil)
 end)()
 
 ;(function() -- Step clock, measured speed, slow spots, rested XP

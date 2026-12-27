@@ -305,6 +305,7 @@ local function recordIncident(kind)
                                     death = kind == "death" or nil }, 200)
     end
     if ns.Danger then ns.Danger.Invalidate() end
+    ns.Fire("WS_INCIDENT", kind)
 end
 
 ns.On("UNIT_HEALTH", function(unit)

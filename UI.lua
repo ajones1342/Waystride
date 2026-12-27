@@ -724,6 +724,8 @@ function UI.InfoLine(step)
     if partyLine then parts[#parts + 1] = partyLine end
     local slow = ns.Planner.plan and ns.Planner.plan.steps[1] == step and ns.Stall.CardLine()
     if slow then parts[#parts + 1] = slow end
+    local ahead = ns.Planner.plan and ns.Planner.plan.steps[1] == step and ns.Threat.CardLine(step)
+    if ahead then parts[#parts + 1] = ahead end
     if step.kind == "objective" and (step.objKind == "kill" or step.objKind == "item" and step.how ~= "object" and step.how ~= "vendor") and ns.Score.Rested() > 0 then
         parts[#parts + 1] = "|cff6fa8ffRested: kills give double XP|r"
     end
