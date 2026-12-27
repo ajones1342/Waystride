@@ -479,7 +479,9 @@ function P.BuildRoute(opts)
     local from = Geo.PlayerPoint()
     P.from = from
     local horizon = ns.profile.horizonMinutes * 60
-    if (ns.profile.sessionMinutes or 0) > 0 then horizon = ns.profile.sessionMinutes * 60 end
+    -- An evening that ends: only what still fits, less a few minutes to the inn.
+    local ending = not style and ns.Session.Left() or nil
+    if ending then horizon = math.max(0, ending - 180) end
     if ns.Services then ns.Services.visitedMerchant = false end
     -- Class training first (opted in): the trainer is the first stop, so everything
     -- after it is chosen and ordered from the trainer, not from where you stand.
@@ -490,7 +492,7 @@ function P.BuildRoute(opts)
     end
     local start = trainStep and trainStep.point or from
     -- A session length covers the trip to the trainer too.
-    if trainStep and (ns.profile.sessionMinutes or 0) > 0 then
+    if trainStep and ending then
         horizon = math.max(0, horizon - routeTime({ trainStep }, from, level))
     end
     local cap = S.logCap or ns.profile.maxQuestLog
@@ -724,20 +726,20 @@ function P.BuildRoute(opts)
                 for i = #route, 1, -1 do if route[i].quest == id then table.remove(route, i) end end
             end
         end
-        if not logFits(route, cap) then
+        if not logFits(route, cap) or (ending and routeTime(route, start, level) > horizon * 1.1) then
             route, chosen = {}, {}
         end
     end
 
     -- Active quests first: their pickup cost is already paid. Wherever they are,
-    -- they go in the route.
+    -- they go in the route. With a session ending they have to fit in it like the rest.
     for _, c in ipairs(scored) do
         if chosen[c.rec.id] then
             -- already placed from the kept route
-        elseif c.active then
+        elseif c.active and not ending then
             route = tryInsert(route, c.stops, start, level)
             chosen[c.rec.id] = c
-        elseif #pool < MAX_CANDIDATES or (Mq and Mq.Is(c.rec.id)) then
+        elseif c.active or #pool < MAX_CANDIDATES or (Mq and Mq.Is(c.rec.id)) then
             pool[#pool + 1] = c
             inPool[c.rec.id] = true
         end
@@ -808,8 +810,9 @@ function P.BuildRoute(opts)
     -- Class chain focus: every class quest you can do goes in, whatever the travel,
     -- and the follow-ups it opens join in the next round. They move to the front
     -- once the route is built (P.FocusClass).
+    -- Not on an evening that ends: there they have to fit like the rest.
     local classSeconds = 0
-    do
+    if not ending then
         local before = total
         for _ = 1, 6 do
             local added = false
@@ -858,7 +861,7 @@ function P.BuildRoute(opts)
                         for _, st in ipairs(c.stops) do work = work + (st.work or 0) end
                         near = added - work <= detour
                     end
-                    if near and (total + added <= limit + classSeconds or (#route == 0 and not only)) and logFits(r, cap) then
+                    if near and (total + added <= limit + classSeconds or (#route == 0 and not only and not ending)) and logFits(r, cap) then
                         local value = c.value
                         if c.rest and c.rest.xp > restLeft then value = value * (1 - c.rest.share * (1 - restLeft / c.rest.xp)) end
                         if c.members then value = value * chainBoost end
@@ -908,6 +911,7 @@ function P.BuildRoute(opts)
     -- Extras never cost you the quest route: a failure here is reported and skipped.
     local okEntrance, entrance = U.Try(ns.Dungeons.EntranceStep)
     if okEntrance and entrance then route[#route + 1] = entrance end
+    P.open = scored
     local okSvc, withServices = U.Try(ns.Services.Add, route, start, level, function(r, stops) return tryInsert(r, stops, start, level) end)
     if okSvc then route = withServices else ns.ReportError("extra stops", withServices) end
     -- Legacy exploration objectives nearby, when they add little time.
@@ -963,10 +967,11 @@ function P.BuildRoute(opts)
         setEtas(plan.steps, from, level)
     end
     plan.questSteps = questSteps
+    P.AddLevelUp(plan, from, level, cap)
     P.AddFlights(plan, from, level)
-    P.AddInn(plan, from, level)
+    if ending then P.FitSession(plan, from, level, ending, chosen) else P.AddInn(plan, from, level) end
     P.AddPet(plan, start)
-    if questSteps == 0 or mainShort then
+    if (questSteps == 0 or mainShort) and not ending then
         -- Nothing doable now, or in main quests mode too little to do. Find the next level where something opens up, and
         -- the best place to grind until then.
         for k = 1, 5 do
@@ -1012,6 +1017,86 @@ local function cheapestSpot(steps, stop, from, level, slack)
         end
     end
     return at, cost
+end
+
+-- A session that ends: trims the route to the seconds left. Extra stops that cost the most
+-- go first, then the quests that give least for their time. The inn is chosen last.
+function P.FitSession(plan, from, level, left, chosen)
+    local steps = plan.steps
+    for i = #steps, 1, -1 do if steps[i].kind == "rest" then table.remove(steps, i) end end
+    local function without(drop)
+        local list = {}
+        for _, st in ipairs(steps) do if not drop(st) then list[#list + 1] = st end end
+        return list
+    end
+    local function needed(id)
+        for _, a in ipairs(steps) do
+            if a.quest == id and a.kind == "turnin" then
+                for _, b in ipairs(steps) do if b.quest ~= id and waitsFor(b, a) then return true end end
+            end
+        end
+        return false
+    end
+    local function stop()
+        local ok, st = U.Try(ns.Session.Stop, steps, from, level, P.open)
+        if not ok then ns.ReportError("end of session", st) return nil, 0 end
+        if not st then return nil, 0 end
+        return st, insertDelta(steps, #steps + 1, st, from, level)
+    end
+    local rest, last = stop()
+    local total = routeTime(steps, from, level)
+    while total + last > left and #steps > 0 do
+        local best, bestRate, bestTime, extra
+        local seen = {}
+        for _, st in ipairs(steps) do
+            local q = st.quest
+            local optional = q and q < 0 and st.kind ~= "sell"
+            if (optional or (q and q > 0 and not extra and not seen[q] and not ns.State.timers[q] and not needed(q))) then
+                seen[q] = true
+                local list = without(function(x) if optional then return x == st end return x.quest == q end)
+                local time = routeTime(list, from, level)
+                local saved = total - time
+                if optional and saved > 30 then
+                    if not extra or saved > bestRate then best, bestRate, bestTime, extra = list, saved, time, true end
+                elseif not optional and not extra then
+                    local value = chosen[q] and chosen[q].value or 1
+                    local rate = saved / math.max(1, value)
+                    if saved > 0 and (not best or rate > bestRate) then best, bestRate, bestTime = list, rate, time end
+                end
+            end
+        end
+        if not best then break end
+        for i = #steps, 1, -1 do steps[i] = nil end
+        for i, st in ipairs(best) do steps[i] = st end
+        total = bestTime
+        rest, last = stop()
+        U.Yield()
+    end
+    if rest then steps[#steps + 1] = rest end
+    plan.quests, plan.xp = {}, 0
+    for _, st in ipairs(steps) do
+        local q = st.quest
+        if q and q > 0 and not plan.quests[q] then
+            plan.quests[q] = true
+            local rec = ns.Data.Get(q)
+            if rec then plan.xp = plan.xp + Sc.XP(rec, level) end
+        end
+    end
+    plan.seconds = routeTime(steps, from, level)
+    setEtas(steps, from, level)
+end
+
+-- When the route levels you up, and a hand-in moved so it happens at a good place (LevelUp.lua).
+function P.AddLevelUp(plan, from, level, cap)
+    if not ns.LevelUp or #plan.steps == 0 then return end
+    local ok, changed = U.Try(ns.LevelUp.Apply, plan.steps, from, level, {
+        time = routeTime, delta = insertDelta, bounds = bounds, first = P.AfterTimers(plan.steps),
+        fits = function(r) return logFits(r, cap) end })
+    if not ok then ns.ReportError("level-up timing", changed) return end
+    if changed then
+        plan.seconds = routeTime(plan.steps, from, level)
+        setEtas(plan.steps, from, level)
+    end
 end
 
 -- An inn worth setting the Hearthstone at (Hearth.lua).
@@ -1162,6 +1247,8 @@ local function stepDone(step)
     local S = ns.State
     if step.kind == "train" then
         if step.skill then return ns.Professions.StopDone(step) end
+        -- Planned for the level the route gives you: not there yet, so not now.
+        if step.atLevel and S.level < step.atLevel then return true end
         return (ns.char.trainedLevel or 0) >= S.level
     end
     if step.kind == "vendor" or step.kind == "shop" then return ns.Services.visitedMerchant end
@@ -1837,6 +1924,7 @@ function P.BuildCompletionist(opts)
     table.sort(plan.available, function(a, b) return a.xp > b.xp end)
 
     -- Stops besides quests: a failure here is reported and never costs the route.
+    P.open = nil
     local okSvc, withServices = U.Try(ns.Services.Add, plan.steps, start, level, function(r, stops) return tryInsert(r, stops, start, level) end)
     if okSvc then plan.steps = withServices else ns.ReportError("extra stops", withServices) end
     if trainStep then

@@ -148,6 +148,9 @@ function UI.OpenMenu(owner)
         -- A moment later, so this menu is closed before the next one opens.
         root:CreateButton("Mode and focus...", function() C_Timer.After(0, function() ns.Focus.OpenMenu(owner) end) end)
         root:CreateButton("Replan from here", replanNow)
+        root:CreateButton(ns.char.logoutAt and "|cff66dd66Play on (no log-out stop)|r" or "Log out in 20 minutes", function()
+            if ns.char.logoutAt then ns.Session.PlayOn() else ns.Session.LogOutIn(20) end
+        end)
         root:CreateButton(ns.Planner.turnIn and "|cff66dd66Stop the turn-in run|r" or "Turn-in run (hand in every completed quest)", function()
             if ns.Planner.turnIn then ns.Planner.StopTurnIn() else ns.Planner.StartTurnIn() end
         end)
@@ -724,6 +727,8 @@ function UI.InfoLine(step)
     if partyLine then parts[#parts + 1] = partyLine end
     local slow = ns.Planner.plan and ns.Planner.plan.steps[1] == step and ns.Stall.CardLine()
     if slow then parts[#parts + 1] = slow end
+    local dings = ns.LevelUp.CardLine(step)
+    if dings then parts[#parts + 1] = dings end
     local ahead = ns.Planner.plan and ns.Planner.plan.steps[1] == step and ns.Threat.CardLine(step)
     if ahead then parts[#parts + 1] = ahead end
     if step.kind == "objective" and (step.objKind == "kill" or step.objKind == "item" and step.how ~= "object" and step.how ~= "vendor") and ns.Score.Rested() > 0 then
@@ -1047,6 +1052,11 @@ function UI.Skip(questId)
     if questId == ns.Services.SELL then
         ns.Print("Leaving the merchant for now. The card comes back the next time your bags fill up.")
         ns.Services.SellDone()
+        return
+    end
+    if questId == ns.Services.REST then
+        ns.Print("Playing on: no log-out stop for the rest of this session.")
+        ns.Session.PlayOn()
         return
     end
     if questId == ns.Farm.STOP then ns.Farm.Skip() return end

@@ -335,6 +335,12 @@ The search runs in the background after login, level-ups and turn-ins, and lets 
 
 **Rested XP.** Rested XP doubles what kills give, and does nothing for turn-ins. The planner gives kill quests that bonus only for as much rested XP as you have, so they come up while you are rested. The step card says when kills give double.
 
+## Level-ups and logging out
+
+**Level-ups.** From the XP of turn-ins and kills, Waystride works out at which step you reach the next level, and says so on that step's card. When the new level brings spells, the visit to your class trainer is already in the route for after it, if it costs less than eight minutes. When handing in a quest a little earlier gets you the level before a town where quests open up, the route does that. "Time level-ups" in settings turns it off.
+
+**Logging out.** Pick "Log out in 20 minutes" in the menu, or type `/ws logout 30`. The route then only holds what still fits, and ends at an inn: one that is quick to reach and has quests around it for next time. When your Hearthstone is ready by then and your own inn is as good, it says to use that, because it recharges while you are away. If you usually play for the same time, set "Session length" in settings instead. Right-click the log-out step to play on.
+
 ## Farming routes
 
 "Farm herbs, ore, skins, cloth or items" in the mode button's menu, "Farming" in the step list's menu, or `/ws farm`. Pick herbs, ore, both, chests, skins, a cloth or a leather, or type a name: a herb or ore ("tin"), or the full name of an item that mobs drop. The window lists the best zones for your level, with the spots, the length of a lap and how far away it is. Go turns the loop into your route; it starts at the nearest stop and goes round until you stop farming.

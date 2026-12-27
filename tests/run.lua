@@ -209,7 +209,7 @@ function GetLibQuestieDB() return Lib end
 
 -- Load the addon ------------------------------------------------------------------
 local ns = {}
-local files = { "Core", "Util", "Geo", "Data/TravelData", "Data/Holidays", "Data/Explore", "State", "Harvester", "Data", "NpcIndex", "Holiday", "Filter", "Score", "Danger", "Threat", "Defer", "Learn", "Stall", "Group", "Gear", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Hearth", "Gather", "OnTheWay", "Pet", "Cleanup", "Explore", "Focus", "Completionist", "MainQuests", "Party", "Planner", "Travel", "SPF", "Navigation", "UI", "KillsPanel", "GearPanel", "GearFinder", "FinderPanel", "Farm", "FarmPanel", "LogCleanup", "Pace", "PacePanel", "AutoQuest", "Offered", "ItemButton", "TargetButton", "Sounds", "MapPins", "Panels", "Share", "Addons", "Settings", "Commands" }
+local files = { "Core", "Util", "Geo", "Data/TravelData", "Data/Holidays", "Data/Explore", "State", "Harvester", "Data", "NpcIndex", "Holiday", "Filter", "Score", "Danger", "Threat", "Defer", "Learn", "Stall", "Group", "Gear", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Hearth", "Session", "LevelUp", "Gather", "OnTheWay", "Pet", "Cleanup", "Explore", "Focus", "Completionist", "MainQuests", "Party", "Planner", "Travel", "SPF", "Navigation", "UI", "KillsPanel", "GearPanel", "GearFinder", "FinderPanel", "Farm", "FarmPanel", "LogCleanup", "Pace", "PacePanel", "AutoQuest", "Offered", "ItemButton", "TargetButton", "Sounds", "MapPins", "Panels", "Share", "Addons", "Settings", "Commands" }
 for _, f in ipairs(files) do
     local chunk = assert(loadfile(f .. ".lua"))
     chunk("Waystride", ns)
@@ -2829,6 +2829,85 @@ end)()
     check(pcall(ns.Fire, "PLAYER_REGEN_ENABLED"), "target: and runs after")
     ns.char.taxi, ns.char.flightNpcs, P.plan = oldTaxi, nil, oldPlan
     ns.profile.flightPathMinutes = 2
+end)()
+
+;(function() -- Level-up timing and the end of a session
+    local LU, Se, Sv, P, Geo, S = ns.LevelUp, ns.Session, ns.Services, ns.Planner, ns.Geo, ns.State
+    local keep = { xp = UnitXP, max = UnitXPMax, trainer = Sv.NearestTrainer, need = Sv.NeedsTraining, opens = LU.Opens, stepxp = LU.StepXP, trained = ns.char.trainedLevel,
+                   level = S.level, first = ns.profile.trainFirst, inns = Sv.AllWith, minutes = ns.profile.sessionMinutes, wait = ns.Graph.HearthWait, home = ns.Hearth.Point,
+                   fire = ns.Fire, stats = ns.char.stats, hearth = ns.char.hearth, ready = ns.NpcIndex.ready, rested = ns.Score.Rested }
+    local function pt(x, y) return Geo.FromUiMap(1411, x, y or 50) end
+    UnitXP, UnitXPMax = function() return 200 end, function() return 1000 end
+    ns.Score.Rested = function() return 0 end
+    LU.StepXP = function(st) return st.xp or 0, st.kill or 0 end
+    LU.Opens = function() return {} end
+    Sv.NeedsTraining = function() return false end
+    Sv.NearestTrainer = function() local p = pt(20) p.name = "Trainer" return p end
+    ns.profile.trainFirst, ns.char.trainedLevel, S.level = false, 10, 11
+    local h = { first = 1, fits = function() return true end, bounds = function(r, i) return 1, #r end }
+    local function secs(a, b) return Geo.Distance(a, b) / 7 end
+    h.time = function(r, from) local t, pos = 0, from for _, st in ipairs(r) do t = t + secs(pos, st.point) + (st.work or 0) pos = st.point end return t end
+    h.delta = function(r, i, st, from)
+        local a, b = r[i - 1] and r[i - 1].point or from, r[i] and r[i].point
+        return secs(a, st.point) + st.work + (b and secs(st.point, b) - secs(a, b) or 0)
+    end
+    local function step(kind, q, x, xp, kill) return { kind = kind, quest = q, point = pt(x), xp = xp, kill = kill, work = 5 } end
+    -- The town is at 20. Handing the quest at 26 in on the way there gives the level in time.
+    local function route() return { step("objective", 1, 30, 0, 500), step("turnin", 1, 20, 200), step("objective", 2, 60), step("turnin", 3, 26, 200), step("objective", 4, 90) } end
+    local r = route()
+    check(LU.DingAt(r, 11, 800) == 4 and LU.Need() == 800, "level-up: found in the route")
+    ns.Score.Rested = function() return 200 end; check(LU.DingAt(r, 11, 800) == 2, "level-up: rested kills count double"); ns.Score.Rested = function() return 0 end
+    check(LU.Apply(r, pt(40), 11, h), "level-up: the route changes")
+    local order = {}; for i, st in ipairs(r) do order[i] = st.kind == "train" and "T" or tostring(st.quest) end
+    check(table.concat(order, " ") == "1 3 1 T 2 4", "level-up: hand in first, then train in town: " .. table.concat(order, " "))
+    check(r[3].dings == 12 and LU.CardLine(r[3]):find("level 12", 1, true), "level-up: said on the card")
+    check(r[4].atLevel == 12, "level-up: training is for the new level")
+    local head = P.plan; P.plan = { steps = { r[4] }, quests = {} }; P.Advance()
+    check(P.plan.steps[1] == nil, "level-up: not leveled yet, so no training yet"); P.plan = { steps = { r[4] }, quests = {} }; S.level = 12; P.Advance()
+    check(P.plan.steps[1] == r[4], "level-up: leveled, so train"); P.plan, S.level = head, 11
+    S.level = 10; local odd = route(); LU.Apply(odd, pt(40), 10, h)
+    check(#odd == 5 and odd[4].dings == 11, "level-up: no spells at 11, the order stays"); S.level = 11
+    LU.Opens = function() return { pt(20), pt(20), pt(20) } end; odd = route()
+    check(LU.Apply(odd, pt(40), 10, h) and odd[3].dings == 11 and odd[3].opens == 3, "level-up: level before the town where quests open")
+    ns.profile.levelTiming = false; odd = route(); check(not LU.Apply(odd, pt(40), 11, h) and #odd == 5, "level-up: can be off"); ns.profile.levelTiming = true
+    LU.Opens, LU.StepXP = keep.opens, keep.stepxp
+
+    -- Sessions
+    ns.Fire = function(e, ...) if e ~= "WS_REPLAN" then keep.fire(e, ...) end end
+    ns.char.stats = { levels = {}, modes = {}, recent = {}, session = { secs = 600, xp = 0, last = time() } }
+    ns.NpcIndex.ready = true
+    ns.profile.sessionMinutes = 0; check(Se.Left() == nil and Se.Stop({}, pt(50), 11) == nil, "session: none by default")
+    ns.profile.sessionMinutes = 60; check(Se.Left() == 3000, "session: the time played counts")
+    ns.Graph.HearthWait, ns.Hearth.Point = function() return nil end, function() return nil end
+    Sv.AllWith = function() return { { npc = 1, point = pt(55) }, { npc = 2, point = pt(65) } } end
+    local st = Se.Stop({ step("turnin", 1, 50) }, pt(50), 11)
+    check(st and st.kind == "rest" and st.point.npc == 1, "session: the nearest inn")
+    local open = { { rec = { id = 71 }, stops = { { point = pt(66) } } }, { rec = { id = 72 }, stops = { { point = pt(66) } } }, { rec = { id = 1 }, stops = { { point = pt(55) } } } }
+    st = Se.Stop({ step("turnin", 1, 50) }, pt(50), 11, open)
+    check(st.point.npc == 1 or st.action:find("2 quests", 1, true), "session: an inn with quests for next time")
+    ns.char.hearth = { name = "Home" }
+    ns.Hearth.Point = function() return pt(66) end; ns.Graph.HearthWait = function() return 10 end
+    st = Se.Stop({ step("turnin", 1, 50) }, pt(40), 11, open)
+    check(st.anywhere and st.action:find("Hearthstone", 1, true) and st.action:find("Home", 1, true), "session: the Hearthstone when it is ready by then")
+    ns.Graph.HearthWait = function() return 1500 end
+    check(not Se.Stop({ step("turnin", 1, 50) }, pt(40), 11, open).anywhere, "session: not while it recharges")
+    Se.LogOutIn(20); check(math.abs(Se.Left() - 1200) <= 1, "session: log out in 20 minutes")
+    ns.UI.Skip(Sv.REST); check(Se.Left() == nil and not ns.char.skipped[Sv.REST], "session: playing on")
+    do -- the whole planner keeps to the time left, quests in the log included
+        local realInns, realHome, realWait = Sv.AllWith, ns.Hearth.Point, ns.Graph.HearthWait
+        Sv.AllWith, S.level = keep.inns, keep.level
+        UnitXP, UnitXPMax = keep.xp, keep.max
+        ns.char.logoutAt = time() + 8 * 60
+        local short = ns.Util.RunSync(function() return P.Build() end)
+        check(short.seconds <= 8 * 60 + 30, "session: the route fits the time left: " .. math.floor(short.seconds))
+        for _, x in ipairs(short.steps) do check(x.kind ~= "grind", "session: no grinding after the end") end
+        ns.char.logoutAt = nil
+        Sv.AllWith, ns.Hearth.Point, ns.Graph.HearthWait, S.level = realInns, realHome, realWait, 11
+    end
+    ns.char.stats.session = { secs = 0, xp = 0, last = time() }; check(Se.Left() == 3600, "session: a new one counts again")
+    UnitXP, UnitXPMax, Sv.NearestTrainer, Sv.NeedsTraining, ns.char.trainedLevel, S.level = keep.xp, keep.max, keep.trainer, keep.need, keep.trained, keep.level
+    ns.profile.trainFirst, Sv.AllWith, ns.profile.sessionMinutes, ns.Graph.HearthWait, ns.Hearth.Point = keep.first, keep.inns, keep.minutes, keep.wait, keep.home
+    ns.Fire, ns.char.stats, ns.char.hearth, ns.NpcIndex.ready, ns.Score.Rested = keep.fire, keep.stats, keep.hearth, keep.ready, keep.rested
 end)()
 
 ;(function() -- Danger on the way

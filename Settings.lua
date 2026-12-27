@@ -364,7 +364,9 @@ checkbox("Sell card when bags are full", function() return P().sellWhenFull end,
     function(v) P().sellWhenFull = v; ns.Services.CheckBags(); changed() end,
     "When your last bag slot fills, the closest merchant becomes the next step, at any distance. Right-click the card to skip it until a slot has been free again. Needs Vendor and repair.", 1)
 stepper("Vendor when free slots drop to", "minFreeSlots", 0, 16, 1, nil)
-stepper("Session length (0 = off)", "sessionMinutes", 0, 240, 15, "Plan this many minutes, everything handed in, ending at an innkeeper so you log out rested.", " min")
+stepper("Session length (0 = off)", "sessionMinutes", 0, 240, 15, "How long you usually play. The route only holds what still fits, and ends at an inn with quests nearby for next time, so you log out rested. Right-click that step to play on. /ws logout 30 does it once.", " min")
+checkbox("Time level-ups", function() return P().levelTiming end, function(v) P().levelTiming = v; changed() end,
+    "Work out where the route levels you up, plan the visit to your class trainer for right after it, and hand a quest in a little earlier when that gets you the level before a town with new quests.")
 checkbox("Elite quests in groups", function() return P().groupElites end, function(v) P().groupElites = v; changed() end,
     "Normal mode: add elite quests to the route while you are in a group of 3 or more.")
 checkbox("Share with your party", function() return P().partySync end, function(v) ns.Party.SetOn(v) end,

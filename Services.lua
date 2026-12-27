@@ -337,16 +337,12 @@ function Sv.Add(route, from, level, insertRaw)
             route = insert(route, { stop }, stop.urgent and 2 or 1)
         end
     end
-    if (ns.profile.sessionMinutes or 0) > 0 and ns.NpcIndex.ready then
-        local last = route[#route] and route[#route].point or from
-        local inn = ns.NpcIndex.NearestService(last, "INNKEEPER", level, S.faction)
-        if inn then
-            route[#route + 1] = { quest = Sv.REST, kind = "rest", point = inn.point, work = 0,
-                title = "End of session", action = "Log out at " .. tostring(inn.name) .. " to gain rested XP" }
-        end
-    end
+    local last = ns.Session.Stop(route, from, level, ns.Planner.open)
+    if last then route[#route + 1] = last end
     return route
 end
+
+Sv.AllWith = allWith
 
 ns.On("TRAINER_SHOW", function()
     -- Profession trainers do not count.

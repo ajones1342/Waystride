@@ -42,6 +42,8 @@ Professions.lua
 Shopping.lua
 Services.lua
 Hearth.lua
+Session.lua
+LevelUp.lua
 Gather.lua
 OnTheWay.lua
 Pet.lua

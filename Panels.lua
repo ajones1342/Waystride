@@ -334,8 +334,8 @@ local function renderForecast()
     end
     local pace = ns.Harvester.Pace()
     lines[#lines + 1] = string.format("Your pace: %.1f s per objective.", pace or 0)
-    if (ns.profile.sessionMinutes or 0) > 0 then
-        lines[#lines + 1] = string.format("Session budget: %d min, ending at an inn.", ns.profile.sessionMinutes)
+    if ns.Session.Left() then
+        lines[#lines + 1] = string.format("Time left to play: %d min, ending at an inn.", math.ceil(ns.Session.Left() / 60))
     end
     return table.concat(lines, "\n")
 end

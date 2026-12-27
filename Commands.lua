@@ -24,6 +24,7 @@ local HELP = {
     "/ws addons [warn on|off|ignore <name> [off]]  recommended addons and the login note",
     "/ws profile [list|use <name>|copy <name>|new <name>|reset|delete <name>]  settings profiles (per character)",
     "/ws prepare <dungeon key|off>  pick up a dungeon's quests on the way (keys in the Dungeons tab)",
+    "/ws logout [minutes|off]  you log out in that many minutes (20 when left out): the route ends at a good inn",
     "/ws session <minutes>  plan a session that ends at an inn (0 turns it off)",
     "/ws danger <questId>  show a quest's danger and why",
     "/ws export, /ws import  share harvested data",
@@ -69,7 +70,7 @@ local function setNumber(key, v, lo, hi)
 end
 
 local MODULES = { "Core", "Util", "Geo", "State", "Harvester", "Data", "NpcIndex", "Filter", "Score", "Danger", "Threat", "Learn", "Stall", "Group",
-    "Gear", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Hearth", "Gather", "Completionist", "Main", "Party", "Planner", "Travel", "SPF", "Navigation", "UI", "GearPanel", "GearFinder", "FinderPanel", "Farm", "FarmPanel", "LogCleanup", "Pace", "PacePanel", "AutoQuest", "ItemButton", "TargetButton", "Sounds",
+    "Gear", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Shopping", "Services", "Hearth", "Session", "LevelUp", "Gather", "Completionist", "Main", "Party", "Planner", "Travel", "SPF", "Navigation", "UI", "GearPanel", "GearFinder", "FinderPanel", "Farm", "FarmPanel", "LogCleanup", "Pace", "PacePanel", "AutoQuest", "ItemButton", "TargetButton", "Sounds",
     "MapPins", "Panels", "Share", "Settings", "Commands" }
 
 local function status()
@@ -546,6 +547,17 @@ function ns.HandleCommand(msg)
         if key == "" or key == "OFF" then ns.Dungeons.Prepare(nil) ns.Print("Not preparing a dungeon.")
         elseif ns.Dungeons.Get(key) then ns.Dungeons.Prepare(key) ns.Print("Preparing " .. ns.Dungeons.Get(key).name .. ".")
         else ns.Print("Unknown dungeon key. See /ws dungeons.") end
+    elseif cmd == "logout" then
+        local n = tonumber(arg)
+        if arg == "off" then
+            ns.Session.PlayOn()
+            ns.Print("Playing on: no log-out stop for the rest of this session.")
+        elseif arg == "" or (n and n >= 1 and n <= 600) then
+            ns.Session.LogOutIn(n or 20)
+            ns.Print(string.format("The route now ends at an inn in about %d minutes.", n or 20))
+        else
+            ns.Print("/ws logout <minutes>, or /ws logout off.")
+        end
     elseif cmd == "session" then
         setNumber("sessionMinutes", arg, 0, 240)
     elseif cmd == "danger" then

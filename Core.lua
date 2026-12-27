@@ -120,6 +120,7 @@ ns.defaults = {
         flightPathMinutes = 2,    -- learn flight paths that cost at most this many extra minutes (0: off)
         hearthHub = true,         -- suggest an inn the route keeps coming back to
         hearthMinutes = 5,        -- suggest an inn to set the Hearthstone at when it saves this many minutes (0: off)
+        levelTiming = true,       -- time level-ups before the trainer or a town with new quests
         saferWalks = "hardcore",  -- plan around dangerous mobs on the way: "hardcore", "always" or "off"
         stallHelp = "ask",        -- an objective going far too slowly: "ask" on the card, "auto" leave it for later, "off"
         learnSpeed = true,        -- plan with this character's measured travel and work speed
