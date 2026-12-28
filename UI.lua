@@ -29,6 +29,7 @@ local KIND_LABEL = {
     flightpath = { "FLIGHT PATH", 0.5, 0.85, 1.0 },
     bind = { "HEARTHSTONE", 0.6, 0.8, 1.0 },
     gear = { "GEAR UPGRADE", 0.4, 1.0, 0.5 },
+    taming = { "PET SKILLS", 0.65, 0.9, 0.35 },
     farm = { "FARM", 0.85, 0.75, 0.35 },
     corpse = { "YOU DIED", 0.75, 0.75, 0.85 },
 }
@@ -56,6 +57,7 @@ local SPECIAL_ICONS = {
     flightpath = "Interface\\Icons\\Ability_Hunter_EagleEye",
     bind = "Interface\\Icons\\INV_Misc_Rune_01",
     gear = "Interface\\Icons\\INV_Chest_Chain",
+    taming = "Interface\\Icons\\Ability_Hunter_BeastTaming",
     farm = "Interface\\Icons\\INV_Misc_Flower_02",
 }
 local function stepIcon(step)
@@ -166,6 +168,7 @@ function UI.OpenMenu(owner)
         local n = UI.gearUpgrades or 0
         root:CreateButton(n > 0 and string.format("Gear  |cff4dff66(%d upgrade%s)|r", n, n == 1 and "" or "s") or "Gear", function() ns.GearPanel.Toggle() end)
         root:CreateButton("Farming (herbs, ore, skins, fish, cloth, items)", function() ns.FarmPanel.Toggle() end)
+        if ns.Taming.Api() then root:CreateButton("Learn pet skills (route of beasts to tame)", function() ns.Taming.Command("") end) end
         root:CreateButton("Gear finder (upgrades to go and get)", function() ns.FinderPanel.Toggle() end)
         local goal = ns.GearFinder.Goal()
         if goal then root:CreateButton("|cff66dd66Stop going for " .. tostring(goal.name) .. "|r", function() ns.GearFinder.Clear() end) end
@@ -718,6 +721,7 @@ function UI.InfoLine(step)
     local level = ns.State.level
     if step.kind == "grind" and step.why then parts[#parts + 1] = "|cffffd040" .. step.why .. "|r" end
     if step.kind == "farm" then parts[#parts + 1] = ns.Farm.CardLine() end
+    if step.kind == "taming" and step.note then parts[#parts + 1] = "|cffffd040" .. step.note .. "|r" end
     if step.kind == "explore" then
         local e = ns.Planner.plan and (ns.Planner.plan.explore or ns.Planner.plan.areas)
         if e then parts[#parts + 1] = string.format("%d of %d areas left", e.left, e.total) end
@@ -905,6 +909,7 @@ function UI.HeaderText()
     if ns.Main and ns.Main.Active() then add("ffd100", "Main quests") end
     local farm = ns.Farm and ns.Farm.Active()
     if farm then add("d9bf59", "Farming " .. tostring(farm.name)) end
+    if ns.Taming and ns.Taming.Active() then add("a6e659", "Learning pet skills") end
     if ns.Explore and ns.Explore.Zone() then
         local e = plan and plan.explore
         add("66ccff", "Exploring", e and e.total - e.left, e and e.total)
@@ -1068,6 +1073,7 @@ function UI.Skip(questId)
         return
     end
     if questId == ns.Farm.STOP then ns.Farm.Skip() return end
+    if questId and questId < ns.Taming.STEP and ns.Taming.Skip(questId) then return end
     if questId == ns.Services.FLIGHT then
         for _, st in ipairs(ns.Planner.plan and ns.Planner.plan.steps or {}) do
             if st.kind == "flightpath" then

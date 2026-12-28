@@ -84,6 +84,7 @@ function TB.Names(step)
         add(step.spot and step.spot.name or step.mob)
         return out, true
     end
+    if step.kind == "taming" and step.mob then add(step.mob) return out, false end -- to tame, so no skull
     if step.point and step.point.who == "npc" then add(step.point.name) end
     return out, false
 end

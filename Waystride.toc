@@ -3,7 +3,7 @@
 ## Notes: Dynamic leveling route planner for WoW Forever. Builds routes from your completed quests, level, race, class, faction and position.
 ## Author: RavenDarq
 ## Version: 1.60.1-1
-## OptionalDeps: QuestieDB, TomTom, Questie, ShortestPathForever, LegacyForever
+## OptionalDeps: QuestieDB, TomTom, Questie, ShortestPathForever, LegacyForever, Houndmaster
 ## SavedVariables: WaystrideDB, WaystrideHarvest
 ## SavedVariablesPerCharacter: WaystrideCharDB
 ## X-QuestieDB-Contract: 6
@@ -67,6 +67,7 @@ GearFinder.lua
 FinderPanel.lua
 Farm.lua
 FarmPanel.lua
+Taming.lua
 LogCleanup.lua
 Pace.lua
 PacePanel.lua

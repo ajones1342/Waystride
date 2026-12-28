@@ -41,6 +41,7 @@ local HELP = {
     "/ws auto on|off  accept and turn in quests automatically (hold Shift to skip once)",
     "/ws reward upgrade|value|ask  how to pick among quest rewards (upgrade: best for your spec)",
     "/ws gear [list|auto|<spec>|equip off/quest/all|reset]  open the gear window; the rest changes it from chat",
+    "/ws tame [start|stop]  hunters, with the Houndmaster addon: a route of beasts to tame for a while, to learn skills for your own pets",
     "/ws farm [herbs|ore|both|chests|skins|cloth|<name> [amount]|stop]  loops to farm herbs, ore, chests, skins, cloth or an item mobs drop",
     "/ws gear find [stop]  upgrades you could go and get now; stop drops the one you are going for",
     "/ws party [lead|follow|stop]  lead your party's route or follow someone else's; alone it shows everyone's progress",
@@ -70,7 +71,7 @@ local function setNumber(key, v, lo, hi)
 end
 
 local MODULES = { "Core", "Util", "Geo", "State", "Harvester", "Data", "NpcIndex", "Filter", "Score", "Danger", "Threat", "Learn", "Stall", "Group",
-    "Gear", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Supplies", "Shopping", "Services", "Hearth", "Session", "LevelUp", "Death", "Gather", "Fishing", "Completionist", "Main", "Party", "Planner", "Travel", "SPF", "Navigation", "UI", "GearPanel", "GearFinder", "FinderPanel", "Farm", "FarmPanel", "LogCleanup", "Pace", "PacePanel", "AutoQuest", "ItemButton", "TargetButton", "Sounds",
+    "Gear", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Supplies", "Shopping", "Services", "Hearth", "Session", "LevelUp", "Death", "Gather", "Fishing", "Completionist", "Main", "Party", "Planner", "Travel", "SPF", "Navigation", "UI", "GearPanel", "GearFinder", "FinderPanel", "Farm", "FarmPanel", "Taming", "LogCleanup", "Pace", "PacePanel", "AutoQuest", "ItemButton", "TargetButton", "Sounds",
     "MapPins", "Panels", "Share", "Settings", "Commands" }
 
 local function status()
@@ -466,6 +467,7 @@ function ns.HandleCommand(msg)
             if not map then ns.Print("No zone with exploration data matches \"" .. arg .. "\".") return end
             Ex.Start(map)
         end
+    elseif cmd == "tame" then ns.Taming.Command(arg)
     elseif cmd == "farm" then
         if arg == "stop" or arg == "off" then
             if not ns.Farm.Stop() then ns.Print("You are not farming.") end

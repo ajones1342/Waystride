@@ -551,7 +551,7 @@ function Fa.Got()
 end
 
 function Fa.Start(t, loop)
-    ns.char.focus, ns.char.cleanup, ns.char.explore = nil, nil, nil
+    ns.char.focus, ns.char.cleanup, ns.char.explore, ns.char.taming = nil, nil, nil, nil
     ns.char.farm = { kind = t.kind, name = t.name, id = t.id, node = t.node, want = t.want, off = t.off, had = t.id and bags(t.id) or nil, area = loop.area }
     Fa.loop, Fa.lap, Fa.left = loop, 0, nil
     if loop.stay then

@@ -364,6 +364,16 @@ In normal mode, once you release, the step card compares running back to your bo
 - A number after the name is how many you want ("wool 40"): farming ends when you have them. Otherwise "Stop farming" brings your normal route back.
 - The spots are QuestieDB's spawn points. Only some are up at any time, and some are in caves or on cliffs the data does not show.
 
+## Pet skill route (hunters)
+
+With the Houndmaster addon (0.7 or newer), Waystride can guide you through taming beasts for a while to learn skills for your own pets. "Learn pet skills" in the step list's menu, or `/ws tame`, opens Houndmaster's window: tick pet families and skills, then Start. `/ws tame stop` ends it.
+
+- Houndmaster decides what to learn and which beasts teach it, and notices when a rank is learned. Waystride supplies travel times and the nearest stable master, puts it all in your route, and points the arrow and target button at each beast.
+- The steps: your own pet into the stable, tame a beast, fight with it until it has taught you its ranks, abandon it, the next one, then your own pet back and teach. Never abandon your own pet.
+- Beasts are at or below your level (two levels below in hardcore) and outside the other faction's starting zones.
+- Skip leaves out a beast and finds another for its skills. Picking another mode sets the route aside; "Back to the pet skill route" in the mode button's menu resumes it.
+- The pet catch-up grind ignores a beast you keep only to learn from.
+
 ## Turn-in run
 
 Turn-in run in the step list's menu (or `/ws turnin`) plans the fastest trip to hand in every completed quest in your log, using flights, rides and your Hearthstone. It ends by itself when everything is handed in. Pick it again to stop early.

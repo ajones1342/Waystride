@@ -469,6 +469,10 @@ function P.BuildRoute(opts)
             local plan = P.BuildFarm()
             if plan then return plan end
         end
+        if ns.Taming and ns.char.taming then
+            local plan = P.BuildTaming()
+            if plan then return plan end
+        end
         if ns.Explore and ns.Explore.Zone() then return P.BuildExplore() end
         if ns.Cleanup and ns.Cleanup.Area() then return P.BuildCleanup() end
         if ns.Completionist and ns.Completionist.Active() then return P.BuildCompletionist(opts) end
@@ -2120,6 +2124,19 @@ function P.BuildFarm()
     P.from, P.fresh = from, nil
     return { steps = steps, quests = {}, seconds = routeTime(steps, from, level), xp = 0, level = level,
              candidates = #steps, builtAt = time(), questSteps = #steps, farm = true }
+end
+
+-- Houndmaster's skill route as the route. Nil ends it: nothing left to do.
+function P.BuildTaming()
+    local level, from = ns.State.level, Geo.PlayerPoint()
+    local steps = ns.Taming.Build()
+    if not steps then
+        ns.char.taming = nil
+        return nil
+    end
+    P.from, P.fresh = from, nil
+    return { steps = steps, quests = {}, seconds = routeTime(steps, from, level), xp = 0, level = level,
+             candidates = #steps, builtAt = time(), questSteps = #steps, taming = true }
 end
 
 function P.BuildExplore()

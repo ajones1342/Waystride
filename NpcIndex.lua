@@ -45,7 +45,7 @@ end
 function NI.BuildAsync()
     local LQ = ns.LibQuestieDB
     local flags = LQ.Enum.npcFlags or {}
-    local serviceMask = { flags.VENDOR, flags.REPAIR, flags.INNKEEPER, flags.FLIGHT_MASTER, flags.TRAINER }
+    local serviceMask = { flags.VENDOR, flags.REPAIR, flags.INNKEEPER, flags.FLIGHT_MASTER, flags.TRAINER, flags.STABLEMASTER }
     local ids = LQ.Npc.GetAllIds()
     for i = 1, #ids do
         local id = ids[i]

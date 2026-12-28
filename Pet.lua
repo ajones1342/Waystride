@@ -14,6 +14,7 @@ function Pet.Status()
     local S = ns.State
     if S.classFile ~= "HUNTER" then return nil end
     if not (UnitExists and UnitExists("pet")) then return nil end
+    if ns.Taming and ns.Taming.TempPet() then return nil end -- given up again soon
     local level = UnitLevel("pet")
     if not U.Usable(level) or type(level) ~= "number" or level <= 0 then return nil end
     local st = { level = level, gap = (S.level or level) - level }

@@ -209,7 +209,7 @@ function GetLibQuestieDB() return Lib end
 
 -- Load the addon ------------------------------------------------------------------
 local ns = {}
-local files = { "Core", "Util", "Geo", "Data/TravelData", "Data/Holidays", "Data/Explore", "State", "Harvester", "Data", "NpcIndex", "Holiday", "Filter", "Score", "Danger", "Threat", "Defer", "Learn", "Stall", "Group", "Gear", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Supplies", "Shopping", "Services", "Hearth", "Session", "LevelUp", "Death", "Gather", "Fishing", "OnTheWay", "Pet", "Cleanup", "Explore", "Focus", "Completionist", "MainQuests", "Party", "Planner", "Travel", "SPF", "Navigation", "UI", "KillsPanel", "GearPanel", "GearFinder", "FinderPanel", "Farm", "FarmPanel", "LogCleanup", "Pace", "PacePanel", "AutoQuest", "Offered", "ItemButton", "TargetButton", "Sounds", "MapPins", "Panels", "Share", "Addons", "Settings", "Commands" }
+local files = { "Core", "Util", "Geo", "Data/TravelData", "Data/Holidays", "Data/Explore", "State", "Harvester", "Data", "NpcIndex", "Holiday", "Filter", "Score", "Danger", "Threat", "Defer", "Learn", "Stall", "Group", "Gear", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Supplies", "Shopping", "Services", "Hearth", "Session", "LevelUp", "Death", "Gather", "Fishing", "OnTheWay", "Pet", "Cleanup", "Explore", "Focus", "Completionist", "MainQuests", "Party", "Planner", "Travel", "SPF", "Navigation", "UI", "KillsPanel", "GearPanel", "GearFinder", "FinderPanel", "Farm", "FarmPanel", "Taming", "LogCleanup", "Pace", "PacePanel", "AutoQuest", "Offered", "ItemButton", "TargetButton", "Sounds", "MapPins", "Panels", "Share", "Addons", "Settings", "Commands" }
 for _, f in ipairs(files) do
     local chunk = assert(loadfile(f .. ".lua"))
     chunk("Waystride", ns)
@@ -3839,6 +3839,64 @@ end)()
     NI.info, NI.ready, ns.Dungeons.List, ns.Geo.dungeons, ns.char.dungeonPrep, ns.char.gearSpec, ns.char.gearGoal = keep.npc, keep.ready, keep.dungeons, keep.geo, keep.prep, keep.spec, nil
     P.plan, S.active, S.activeCount, S.classFile, ns.profile.classChainFocus, ns.profile.rewardChoice = keep.plan, keep.active, keep.count, keep.file, keep.focus, keep.choice
     G.Forget(true); Gf.Forget(); Gf.list, Gf.byQuest = {}, {}; ns.Data.Invalidate()
+end)()
+
+-- Pet skill route (Houndmaster's steps) ------------------------------------------------------
+;(function()
+    local T, P, S = ns.Taming, ns.Planner, ns.State
+    local function idle() local n = 0; while ns.Util.IsRunning("plan") and n < 9000 do ns.Util.Step(); n = n + 1 end end
+    idle()
+    local keep = { plan = P.plan, print = ns.Print, class = S.classFile, faction = S.faction, info = ns.NpcIndex.info, near = ns.NpcIndex.NearestService, char = {} }
+    for _, k in ipairs({ "focus", "cleanup", "explore", "farm", "taming" }) do keep.char[k] = ns.char[k]; ns.char[k] = nil end
+    local said = {}
+    ns.Print = function(t) said[#said + 1] = t end
+    S.classFile = "MAGE"; T.Command(""); check(said[#said]:find("for hunters", 1, true), "taming: hunters only")
+    S.classFile = "HUNTER"; T.Command(""); check(said[#said]:find("Houndmaster", 1, true), "taming: says it needs Houndmaster")
+    check(not T.Active() and not T.TempPet() and T.Build() == nil and not T.Connect(), "taming: nothing without Houndmaster")
+    local on, temp, skipped, guide, tell, shown = false, false, nil, nil, nil, 0
+    local list = {
+        { kind = "stable", title = "Learn pet skills", action = "Put your pet in the stable", note = "Careful", point = { map = 1411, x = 50, y = 40, name = "Shoja'my", npc = 9989 }, work = 30 },
+        { kind = "tame", title = "Learn pet skills", action = "Tame Dire Mottled Boar", name = "Dire Mottled Boar", beast = 3099, point = { map = 1411, x = 52, y = 42, name = "Dire Mottled Boar", npc = 3099 }, work = 240 },
+        { kind = "teach", title = "Learn pet skills", action = "Teach your pets" },
+    }
+    HoundmasterAPI = { version = 1, SetGuide = function(g) guide = g end, OnChange = function(f) tell = f end, Active = function() return on end, Steps = function() return list end,
+        Start = function() on = true; tell("start"); return true end, Stop = function() local was = on; on = false; tell("stop"); return was end,
+        Skip = function(s) skipped = s end, Show = function() shown = shown + 1 end, TempPet = function() return temp end }
+    check(T.Connect() and not T.Connect() and guide and tell, "taming: connects once")
+    T.Command(""); check(shown == 1, "taming: opens Houndmaster's window")
+    ns.char.farm = { kind = "herb" }; T.Command("start"); idle()
+    check(T.Active() and ns.char.farm == nil and P.plan.taming and #P.plan.steps == 3, "taming: replaces what was picked before")
+    local a, b, c = P.plan.steps[1], P.plan.steps[2], P.plan.steps[3]
+    check(a.quest == -301 and a.point.name == "Shoja'my" and P.Describe(a) == "Learn pet skills: Put your pet in the stable", "taming: a step with a place")
+    check(c.anywhere and c.point == nil and P.NextLocated(P.plan) == a, "taming: a step without a place")
+    check(ns.UI.InfoLine(a):find("Careful", 1, true), "taming: the note is on the card")
+    local names, mobs = ns.TargetButton.Names(b); check(names[1] == "Dire Mottled Boar" and not mobs, "taming: the target button finds the beast and sets no skull")
+    ns.UI.Skip(-302); check(skipped == list[2], "taming: skipping tells Houndmaster which step"); idle()
+    list = { list[2] }; tell("step"); check(T.Skip(-999) == false, "taming: no such step"); P.Replan(true); check(#P.plan.steps == 1 and P.plan.steps[1].beast == 3099, "taming: a change there is a new plan here")
+    check(ns.Pace.Mode() == "picked" and not ns.Main.Active(), "taming: other modes stand aside")
+    ns.Focus.SetZone(14); idle(); check(not T.Active() and T.Waiting() and not P.plan.taming, "taming: a focus replaces it, Houndmaster keeps the route")
+    T.Command("start"); idle(); check(T.Active() and ns.char.focus == nil and P.plan.taming, "taming: and back to it")
+    list = {}; P.Replan(true); check(not P.plan.taming and ns.char.taming == nil, "taming: no steps left, back to leveling")
+    T.Follow(); T.Command("stop"); idle(); check(not on and not T.Active(), "taming: stop"); T.Command("stop"); check(said[#said]:find("not on", 1, true), "taming: nothing to stop")
+    -- The guide's answers.
+    local p, q = { map = 1411, x = 50, y = 40 }, { map = 1411, x = 60, y = 40 }
+    check(guide.travel(p, p) < 1 and guide.travel(p, q) > 5 and guide.travel(p, { map = 1 }) == nil, "taming: travel times")
+    S.faction = "Alliance"; check(guide.allowed(1, 1411) == false and guide.allowed(1, 1429), "taming: not in the other faction's starting zones")
+    ns.NpcIndex.info = { [5] = { friendly = "H" }, [6] = { friendly = "A" }, [7] = {} }
+    check(guide.allowed(5, 1413) and guide.allowed(7, 1413) and not guide.allowed(6, 1436), "taming: no friendly beasts")
+    ns.NpcIndex.NearestService = function(_, flag) return flag == "STABLEMASTER" and { npc = 5, name = "Erma", point = { map = 1429, mx = 42, my = 65 } } or nil end
+    local st = guide.stable(p); check(st.name == "Erma" and st.map == 1429 and st.x == 42 and st.npc == 5, "taming: the nearest stable master")
+    local mode, lv = ns.GetMode, S.level; S.level = 20; ns.GetMode = function() return "hardcore" end; check(guide.level() == 18, "taming: lower beasts in hardcore")
+    ns.GetMode = function() return "normal" end; check(guide.level() == 20, "taming: up to your level"); ns.GetMode, S.level = mode, lv
+    -- A beast kept to learn from is not leveled.
+    local ue, ul = UnitExists, UnitLevel
+    UnitExists, UnitLevel = function() return true end, function() return 5 end
+    check(ns.Pet.Status() ~= nil, "taming: your own pet counts"); temp = true; check(ns.Pet.Status() == nil, "taming: no catch-up for a pet you give up again")
+    UnitExists, UnitLevel = ue, ul
+    HoundmasterAPI, T.connected = nil, nil
+    ns.NpcIndex.info, ns.NpcIndex.NearestService, S.classFile, S.faction, ns.Print, P.plan = keep.info, keep.near, keep.class, keep.faction, keep.print, keep.plan
+    for _, k in ipairs({ "focus", "cleanup", "explore", "farm", "taming" }) do ns.char[k] = keep.char[k] end
+    ns.Planner.fresh = nil
 end)()
 
 -- Farming ---------------------------------------------------------------------------------

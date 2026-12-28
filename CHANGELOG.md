@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Pet skill route for hunters, together with the Houndmaster addon: which beasts to tame for a while to learn skills for your own pets, in the quickest order, with the stable stops. `/ws tame` or "Learn pet skills" in the menu.
 - The list beside the merchant window is easier to read: each item has its own row with the reason below it and a Buy button, instead of a long label running over the edges.
 - Farming: fishing. Pick Fish, or type a fish's name, for the best zones for your skill and a quiet place at the water, or a round of pools where enough are known (also those GatherMate2 has noted).
 - Farming: choose which herbs, ore, leathers and fish to gather. Each profession has its own list of ticks in the farming window, saved per character.
