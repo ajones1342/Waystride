@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed exploration steps that did not count as discovered. 99 of the 547 points lay outside the area they stood for, in Eastern Plaguelands nearly all of them; they now come from the areas' real outlines. A step ends when the game shows the area as uncovered, checked every second, and areas you uncover in passing leave the route. If a spot uncovers nothing, the arrow tries up to three more in the same area, then leaves it out until you reload.
+- Legacy exploration detours no longer end just because you came within 40 yards, skip areas this character has uncovered, and can be right-clicked away.
 - Slow spots: when an objective goes far slower than it should, because others farm it, the mobs are gone or the drops do not come, the step card offers "Come back later". The quest waits 20 minutes while you do the next thing. "When a spot goes nowhere" in settings can also do it by itself, or turn it off.
 - Your own speed: Waystride times how this character travels, kills, collects and picks things up, and plans with that after a few steps of each. `/ws speed` shows it. "Plan with my measured speed" in settings turns it off.
 - Rested XP is now counted once for the whole route instead of for every quest, so kill quests come first while you are rested and lose the bonus once it is used up.

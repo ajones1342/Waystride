@@ -919,8 +919,10 @@ function P.BuildRoute(opts)
         local limit = ns.profile.legacyDetourSeconds or 90
         local okL, stops = U.Try(ns.Legacy.NearbyStops, level)
         for _, stop in ipairs(okL and stops or {}) do
+            local have = false
+            for _, st in ipairs(route) do if stop.map and st.kind == "explore" and st.key == stop.key then have = true end end
             local r, added = tryInsert(route, { stop }, start, level)
-            if added <= limit then route = r end
+            if added <= limit and not have then route = r end
         end
     end
     if trainStep then table.insert(route, 1, trainStep) end
@@ -1260,10 +1262,10 @@ local function stepDone(step)
     if step.kind == "bind" then return ns.Hearth.BoundAt(step.point) end
     if step.kind == "rest" then return false end
     if step.kind == "explore" then
-        if ns.Explore.IsExplored(step.map, step.key) then return true end
-        return false
+        return ns.Explore.Done(step)
     end
     if step.kind == "legacy" then
+        if step.map then return ns.Explore.Done(step) end
         local me = Geo.PlayerPoint()
         return me ~= nil and Geo.Distance(me, step.point) <= 40
     end
@@ -1534,6 +1536,15 @@ function P.Advance()
     if P.DropOrphans(plan.steps) > 0 then
         moved = true
         ns.Fire("WS_REPLAN", "orphan")
+    end
+    -- Areas you uncovered in passing, wherever they are in the route.
+    local areas = plan.explore or plan.areas
+    for i = #plan.steps, 1, -1 do
+        local st = plan.steps[i]
+        if (st.kind == "explore" or st.kind == "legacy" and st.map) and stepDone(st) then
+            if areas and st.kind == "explore" and areas.left > 0 then areas.left = areas.left - 1 end
+            if i > 1 then table.remove(plan.steps, i); moved = true end
+        end
     end
     while plan.steps[1] and stepDone(plan.steps[1]) do
         learnAccuracy(plan.steps[1])
@@ -2055,10 +2066,10 @@ function P.ExploreStops(map, missing, warn)
         local p = Geo.FromUiMap(map, a.x * 100, a.y * 100)
         if p then
             p.area = Geo.AreaForUiMap(map)
-            route[#route + 1] = { quest = -100 - i, kind = "explore", point = p, work = 5, key = a.key, map = map,
+            route[#route + 1] = Ex.Prepare({ quest = -100 - i, kind = "explore", point = p, work = 5,
                                   title = "Explore " .. Ex.Name(map),
                                   action = a.name and ("Discover " .. a.name) or "Uncover this part of the map",
-                                  areaName = a.name, warn = warn }
+                                  warn = warn }, map, a)
         end
         U.Yield()
     end
@@ -2090,7 +2101,9 @@ function P.BuildExplore()
     local map = Ex.Zone()
     local missing, total = Ex.Missing(map)
     local warn = Ex.DangerText(map, level)
-    local route = P.OrderOpenPath(P.ExploreStops(map, missing, warn), from)
+    local todo = {}
+    for _, a in ipairs(missing) do if not Ex.LeftOut(map, a.key) then todo[#todo + 1] = a end end
+    local route = P.OrderOpenPath(P.ExploreStops(map, todo, warn), from)
     return { steps = route, quests = {}, seconds = routeTime(route, from, level), xp = 0, level = level,
              candidates = #route, builtAt = time(), questSteps = #route,
              explore = { map = map, total = total, left = #missing, warn = warn } }
@@ -2192,6 +2205,13 @@ function P.Replan(sync, keep)
             ns.Print(string.format("Nothing left to do in %s at your level. Back to normal planning.",
                 tostring(ns.char.focus.name or ns.Geo.AreaName(ns.char.focus.area) or "the focus zone")))
             ns.char.focus = nil
+            P.Replan()
+            return
+        end
+        if plan.explore and plan.explore.left > 0 and not plan.steps[1] then
+            ns.Print(string.format("%s: only areas left out are still to explore (%d). /ws unskip all, then /ws explore, tries them again.",
+                ns.Explore.Name(plan.explore.map), plan.explore.left))
+            ns.char.explore = nil
             P.Replan()
             return
         end

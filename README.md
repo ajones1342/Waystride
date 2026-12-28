@@ -209,7 +209,9 @@ For Legacy completions. Exploration routes every area of one zone that you have 
 
 Start it from the focus menu ("Explore a zone" lists every zone with areas left, with its level range), the Explore this zone button on the Legacy tab, `/ws explore here`, or `/ws explore westfall`. `/ws explore list` prints every zone with areas left, and `/ws explore off` goes back to leveling. When the zone is above your level, starting it says so and the card keeps the warning in view; in hardcore, take that seriously.
 
-Which areas a zone has comes from Legacy Forever's data, bundled in `Data/Explore.lua`, so Legacy Forever does not need to be installed. Whether you have uncovered an area is read from the game.
+Which areas a zone has comes from Legacy Forever's data, bundled in `Data/Explore.lua`, so Legacy Forever does not need to be installed. Whether you have uncovered an area is read from the game, every second while an area is your current step.
+
+If you stand at the arrow and nothing is uncovered, the arrow moves to another spot in the same area, up to three times. After that the area is left out until you reload. Right-click an area's step to leave it out yourself; `/ws unskip all` brings them all back. Detours for Legacy Forever work the same way.
 
 ## Holiday events (opt-in)
 

@@ -191,10 +191,9 @@ function Co.MapAreas(area, level)
     local map = ns.Geo.UiMapForArea(area)
     if not map or Co.EnemyHome(area) then return {}, nil, 0, 0 end
     local missing, total = ns.Explore.Missing(map)
-    local skipped = ns.char.completionist and ns.char.completionist.skippedAreas or {}
     local out = {}
     for _, a in ipairs(missing) do
-        if not skipped[areaKey(map, a.key)] then out[#out + 1] = a end
+        if not ns.Explore.LeftOut(map, a.key) then out[#out + 1] = a end
     end
     local left = #out
     if left > 0 and level < (ns.State.maxLevel or 60) and ns.Explore.DangerText(map, level) then out = {} end

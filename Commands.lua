@@ -689,6 +689,7 @@ function ns.HandleCommand(msg)
         if arg == "all" then
             wipe(ns.char.skipped)
             ns.Completionist.UnskipAreas()
+            ns.Explore.Retry()
             ns.Services.UnskipFlights()
             ns.Hearth.Unskip()
         elseif tonumber(arg) then ns.char.skipped[tonumber(arg)] = nil end

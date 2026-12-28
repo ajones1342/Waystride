@@ -1089,11 +1089,11 @@ function UI.Skip(questId)
         end
         return
     end
-    -- Completionist mode: a map area you cannot reach can be left out.
+    -- A map area you cannot reach can be left out.
     local plan = ns.Planner.plan
-    if questId and questId < 0 and plan and plan.completionist then
+    if questId and questId < 0 and plan then
         for _, st in ipairs(plan.steps) do
-            if st.quest == questId and st.kind == "explore" then
+            if st.quest == questId and (st.kind == "explore" or st.kind == "legacy") and st.map then
                 ns.Completionist.SkipArea(st.map, st.key)
                 ns.Print("Leaving out " .. (st.areaName or "this map area") .. ". /ws unskip all brings it back.")
                 ns.Fire("WS_REPLAN", "skip")

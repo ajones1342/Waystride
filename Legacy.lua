@@ -366,12 +366,27 @@ function L.NearbyStops(level)
         local place = t.place
         local isPvp = categorize(t.achievementName, t.text) == "pvp"
         -- Only exploration makes a cheap detour; kills, quests and instances do not.
-        if t.kind == "explore" and place and place.map and (not isPvp or ns.profile.pvpContent) then
-            local p = ns.Geo.FromUiMap(place.map, place.x * 100, place.y * 100)
+        if t.kind == "explore" and (not isPvp or ns.profile.pvpContent) then
+            -- Our own points: some of the published ones lie outside the area they stand for.
+            local map, a = ns.Explore.ByTarget(t.key)
+            local p
+            if a then
+                -- Uncovered on this character already: going there again credits nothing.
+                if not ns.Explore.IsExplored(map, a[1]) and not ns.Explore.LeftOut(map, a[1]) then
+                    p = ns.Geo.FromUiMap(map, a[2] * 100, a[3] * 100)
+                end
+            elseif place and place.map then
+                p = ns.Geo.FromUiMap(place.map, place.x * 100, place.y * 100)
+            end
             if p then
-                stops[#stops + 1] = { quest = -10 - i, kind = "legacy", point = p, work = 10, key = t.key,
+                local stop = { quest = -10 - i, kind = "legacy", point = p, work = 10, key = t.key,
                     title = "Legacy: " .. tostring(t.achievementName or "challenge"),
                     action = tostring(t.text or "Objective") }
+                if a then
+                    ns.Explore.Prepare(stop, map, { key = a[1], name = a[5] ~= "" and a[5] or nil,
+                        achievement = a[4], criteria = a[6], spares = a[7] })
+                end
+                stops[#stops + 1] = stop
             end
         end
     end

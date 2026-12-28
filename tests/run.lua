@@ -2022,6 +2022,88 @@ do
     ns.ExploreData = realEx
 end
 
+-- Exploring: the step ends when the game says so, not when you reach the arrow
+;(function()
+    local Ex, P = ns.Explore, ns.Planner
+    local realEx, realPrint, realPoint, realReplan = ns.ExploreData, ns.Print, ns.Geo.PlayerPoint, P.Replan
+    local said, me = {}, { c = 1, x = 0, y = 0 }
+    ns.Print = function(m) said[#said + 1] = m end
+    ns.ExploreData = { zones = { [1411] = {
+        { "1:1:256:256", 0.40, 0.40, 728, "Valley", 822, { 0.42, 0.42 } },
+        { "2:2:256:256", 0.60, 0.60, 728, "Village", 823, {} } } } }
+    local explored, credit = {}, {}
+    C_MapExplorationInfo = { GetExploredMapTextures = function() return explored end }
+    local realN, realC = GetAchievementNumCriteria, GetAchievementCriteriaInfo
+    GetAchievementNumCriteria = function() return 2 end
+    GetAchievementCriteriaInfo = function(_, i) return "x", 43, credit[821 + i] == true, 0, 1, nil, 0, 0, "", 821 + i end
+    ns.Geo.PlayerPoint = function() return me end
+    Ex.Retry()
+    LegacyForever = { API = { version = 2, Targets = function()
+        return { { key = "728:822", kind = "explore", text = "Valley", achievementName = "Explore Durotar",
+                   place = { map = 1411, x = 0.1, y = 0.1 } } } end } }
+    local function detour() return ns.Legacy.NearbyStops(10)[1] end
+    local st = detour()
+    check(st and st.map == 1411 and math.abs(st.point.mx - 40) < 0.01, "legacy detour uses our own point, not the published one")
+    P.plan = { steps = { st }, quests = {} }
+    me = st.point
+    P.Advance()
+    check(P.plan.steps[1] == st, "standing on the spot alone does not finish a detour")
+    Ex.Tick(1) Ex.Tick(1)
+    check(st.point == me, "two seconds there: still the same spot")
+    Ex.Tick(1)
+    check(math.abs(st.point.mx - 42) < 0.01 and said[#said]:find("another spot for Valley"), "nothing uncovered: on to the next spot")
+    check(math.abs(detour().point.mx - 42) < 0.01, "a rebuilt route keeps to the new spot")
+    explored = { { offsetX = 1, offsetY = 1, textureWidth = 256, textureHeight = 256 } }
+    Ex.Tick(1)
+    check(#P.plan.steps == 0, "uncovered without any event: the step ends")
+    check(detour() == nil, "an area this character has uncovered is no detour")
+    -- Every spot fails: left out, and back with unskip.
+    explored = {} Ex.Retry()
+    local why
+    P.Replan = function() end
+    st = detour()
+    P.plan = { steps = { st }, quests = {} }
+    for _ = 1, 6 do me = st.point Ex.Tick(1) end
+    check(Ex.LeftOut(1411, "1:1:256:256") and detour() == nil and said[#said]:find("left out for now"), "no spot works: the area is left out")
+    ns.char.explore = { map = 1411 }
+    local plan = P.BuildExplore()
+    check(#plan.steps == 1 and plan.steps[1].areaName == "Village" and plan.explore.left == 2, "zone route leaves it out and still counts it")
+    Ex.Retry()
+    check(#P.BuildExplore().steps == 2, "unskip all brings it back")
+    -- Near a spot that cannot be reached.
+    plan = P.BuildExplore()
+    st = plan.steps[1].areaName == "Valley" and plan.steps[1] or plan.steps[2]
+    P.plan = { steps = { st }, quests = {}, explore = { map = 1411, left = 2, total = 2 } }
+    me = { c = st.point.c, x = st.point.x + 30, y = st.point.y }
+    for _ = 1, 9 do Ex.Tick(1) end
+    check(math.abs(st.point.mx - 40) < 0.01, "30 yards off: gives you ten seconds")
+    Ex.Tick(1)
+    check(math.abs(st.point.mx - 42) < 0.01, "then tries the next spot")
+    -- Credited by the game although the map does not show it.
+    credit[822] = true
+    Ex.Tick(1)
+    check(#P.plan.steps == 0 and P.plan.explore.left == 1, "credited in the achievement while you are there: done")
+    check(#Ex.Missing(1411) == 1, "and it does not come back")
+    -- One uncovered in passing, further down the route.
+    ns.char.exploreFound, credit = nil, {}
+    plan = P.BuildExplore()
+    P.plan = plan
+    local last = plan.steps[2].key:match("^%d+")
+    explored = { { offsetX = tonumber(last), offsetY = tonumber(last), textureWidth = 256, textureHeight = 256 } }
+    P.Advance()
+    check(#plan.steps == 1 and plan.explore.left == 1, "an area uncovered in passing leaves the route")
+    -- An alt had it credited: that alone is no proof for this character.
+    explored, credit = {}, { [822] = true, [823] = true }
+    P.plan = P.BuildExplore()
+    P.Advance()
+    check(#P.plan.steps == 2, "credited before you came: still to explore on this character")
+    ns.char.explore, ns.char.exploreFound, P.plan = nil, nil, nil
+    Ex.Retry()
+    LegacyForever, C_MapExplorationInfo = nil, nil
+    GetAchievementNumCriteria, GetAchievementCriteriaInfo = realN, realC
+    ns.ExploreData, ns.Print, ns.Geo.PlayerPoint, P.Replan = realEx, realPrint, realPoint, realReplan
+end)()
+
 -- Completionist mode
 do
     local Co = ns.Completionist
