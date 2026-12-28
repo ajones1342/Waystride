@@ -1172,6 +1172,20 @@ function P.UnlockNote(step)
     return " (unlocks " .. step.unlocks .. ")"
 end
 
+-- What the quest log says about a step's objective, without its count: "Find Aamelia
+-- Windfield". nil when you do not have the quest or the log and our data do not line up.
+function P.LogText(step)
+    local a = ns.State.active[step.quest]
+    local rec = a and ns.Data.Get(step.quest)
+    local live = rec and #a.objectives == #rec.objectives and a.objectives[step.index or 0]
+    local text = live and live.text
+    if not U.Usable(text) or type(text) ~= "string" then return nil end
+    text = text:gsub("^%s*%d+%s*/%s*%d+%s*", ""):gsub("%s*:?%s*%d+%s*/%s*%d+%s*$", "")
+    return text:find("%S") and text or nil
+end
+
+local VERBS = { kill = "Kill ", item = "Collect ", object = "Use " }
+
 function P.Parts(step)
     if step.title then return step.title, step.action or "" end
     local rec = ns.Data.Get(step.quest)
@@ -1192,15 +1206,31 @@ function P.Parts(step)
         if who then return name, (isObject and "Turn in at " or "Turn in to ") .. who end
         return name, "Turn in"
     end
-    local verb = ({ kill = "Kill ", item = "Collect ", object = "Use " })[step.objKind] or ""
+    local verb = VERBS[step.objKind] or ""
+    if step.objKind == "npc" then verb = step.how == "talk" and "Talk to " or "Find " end
     if step.how == "vendor" then verb = "Buy " end
     local what = step.text
+    -- Names the data only uses inside the game: "Credit", "<TXT>Northpass Quest Doodad".
+    if step.objKind == "npc" and what and (what:find("<TXT>", 1, true) or what:find("Credit") or what:find("Doodad") or what:find("Bunny") or what:find("Trigger")) then
+        what, verb = "See the quest text", ""
+    end
+    -- The quest log knows best: "Find Aamelia Windfield", "Flame of Azel charged". Only
+    -- items keep our wording, which says where they come from.
+    local log = step.objKind ~= "item" and P.LogText(step)
+    if log then
+        local victim = log:match("^(.-) slain$")
+        if victim then
+            what, verb = victim, "Kill "
+        elseif log ~= what then
+            what, verb = log, ""
+        end
+    end
     if not what or what == "" then what = "Objective" verb = "" end
     -- QuestieDB text is sometimes already a sentence ("Escort Pal'juh..."); only
     -- prefix bare names like "Mottled Boar".
     local first = what:match("^(%a+)")
     local _, words = what:gsub("%S+", "")
-    if (first and SENTENCE_VERBS[first:lower()]) or words > 4 then verb = "" end
+    if (first and SENTENCE_VERBS[first:lower()]) or (words > 4 and step.objKind ~= "npc") then verb = "" end
     what = verb .. what
     if step.source then what = what .. " from " .. step.source end
     if step.left and step.left > 1 then what = what .. " (" .. step.left .. ")" end

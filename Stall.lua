@@ -45,7 +45,7 @@ end
 function St.Slow(h)
     local step = h.step
     if step.kind ~= "objective" or not step.work or (step.left or 0) <= 0 or step.unknown then return false end
-    if step.objKind ~= "kill" and step.objKind ~= "item" and step.objKind ~= "object" then return false end
+    if step.objKind ~= "kill" and step.objKind ~= "item" and step.objKind ~= "object" and step.objKind ~= "npc" then return false end
     local more = patience[step.quest] or 1
     if h.onSpot < MIN_SPOT * more then return false end
     local per = step.work / step.left

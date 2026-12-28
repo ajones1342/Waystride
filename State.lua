@@ -49,9 +49,11 @@ function S.RefreshLog()
                 objs[j] = { finished = o.finished, have = o.numFulfilled or 0, need = o.numRequired or 0,
                             type = o.type, text = o.text }
             end
+            local shown = objs -- as the game lists them; objectives has our data's order
+            if ns.Data and ns.Data.Arrange then objs = ns.Data.Arrange(id, objs) end
             S.active[id] = {
                 complete = C_QuestLog.IsComplete(id) and true or false,
-                objectives = objs,
+                objectives = objs, shown = shown,
                 title = info.title,
                 level = info.level,
             }

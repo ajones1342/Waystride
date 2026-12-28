@@ -62,6 +62,10 @@ function TB.Names(step)
         local rec = ns.Data.Get(step.quest)
         local o = rec and rec.objectives[step.index]
         if not o then return out end
+        if o.kind == "npc" then
+            add(ns.Data.NpcName(o.id))
+            return out, false
+        end
         if o.kind == "kill" then
             for _, id in ipairs(o.npcs or {}) do add(ns.Data.NpcName(id)) end
             if #out == 0 then add(ns.Data.NpcName(o.id)) end

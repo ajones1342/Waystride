@@ -108,7 +108,7 @@ function DG.Score(rec, level)
 
     -- Friendly NPCs you talk to (the Great Bear Spirit is level 60) are no danger.
     local function friendly(o)
-        local npc = (o.kind == "kill" and o.id) or o.sourceNpc
+        local npc = ((o.kind == "kill" or o.kind == "npc") and o.id) or o.sourceNpc
         local info = npc and ns.NpcIndex.info[npc]
         return info and info.friendly and info.friendly ~= "" or false
     end

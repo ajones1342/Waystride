@@ -42,6 +42,7 @@ local ICONS = {
     item = "Interface\\Icons\\INV_Misc_Bag_08",
     object = "Interface\\Icons\\INV_Misc_Gear_01",
     event = "Interface\\Icons\\INV_Misc_Map_01",
+    npc = "Interface\\GossipFrame\\GossipGossipIcon",
 }
 local SPECIAL_ICONS = {
     corpse = "Interface\\Icons\\Spell_Holy_Resurrection",
@@ -653,9 +654,9 @@ function objectivesForStep(step)
     local out = {}
     local active = ns.State.active[step.quest]
     if active then
-        for i, o in ipairs(active.objectives) do
-            out[i] = { text = o.text or "", have = o.have, need = o.need, done = o.finished,
-                       current = step.kind == "objective" and step.index == i }
+        local mine = step.kind == "objective" and active.objectives[step.index or 0] or nil
+        for i, o in ipairs(active.shown or active.objectives) do
+            out[i] = { text = o.text or "", have = o.have, need = o.need, done = o.finished, current = mine == o }
         end
         return out, true
     end

@@ -2022,6 +2022,62 @@ do
     ns.ExploreData = realEx
 end
 
+-- Objectives that are no kill, and lines that say what the quest log says
+;(function()
+    local LQ, P, S = ns.LibQuestieDB, ns.Planner, ns.State
+    local oldPlan = P.plan
+    npcs[290] = { name = "Aamelia Windfield", minLevel = 10, maxLevel = 10, rank = 1, spawns = { [14] = { { 46, 81 } } }, zoneID = 14 }
+    npcs[291] = { name = "Alvarion Windfield", minLevel = 10, maxLevel = 10, rank = 0, spawns = { [14] = { { 62, 73 } } }, zoneID = 14 }
+    local function quest(id, o, text)
+        quests[id] = { name = "Quest " .. id, questLevel = 8, requiredLevel = 6, startedBy = { { 100 } }, finishedBy = { { 100 } }, objectives = o, objectivesText = { text } }
+    end
+    quest(9001, { { { 290, nil, 17 }, { 291, nil, 3 } } }, "Listen to what Alvarion Windfield has to say and find Aamelia Windfield at the Windfield Orchard.")
+    quest(9002, { { { 290, nil, 5 } } }, "Learn the Journeyman Riding skill from Aamelia Windfield.")
+    quest(9003, { { { 290, nil, 3 } } }, "Slay Aamelia Windfield.")
+    quest(9004, { { { 290, nil, 17 } } }, "Find Aamelia Windfield and heal her wounds using Lesser Heal (Rank 2).")
+    quest(9005, { { { 200, "Boar" }, { 201, "Brute" } }, nil, { { 900 } } }, "Kill 6 Boars.")
+    ns.Util.RunSync(ns.Data.BuildIndexAsync); ns.Data.Invalidate()
+    local function line(id, i)
+        local o = ns.Data.Get(id).objectives[i]
+        return select(2, P.Parts({ quest = id, kind = "objective", index = i, text = o.text, objKind = o.kind, how = o.how, source = o.source, left = o.need }))
+    end
+    local o = ns.Data.Get(9001).objectives
+    check(o[1].kind == "npc" and o[1].need == 1 and o[2].kind == "npc", "finding someone is no kill, and once is enough")
+    check(line(9001, 1) == "Find Aamelia Windfield" and line(9001, 2) == "Talk to Alvarion Windfield", "worded so: " .. line(9001, 1) .. ", " .. line(9001, 2))
+    check(ns.Score.KillValue(ns.Data.Get(9001), 10) == 0, "and no kill XP is planned for it")
+    check(line(9002, 1) == "Talk to Aamelia Windfield" and not ns.Data.Get(9002).elite, "a riding skill is not a kill")
+    check(ns.Data.Get(9003).objectives[1].kind == "kill" and line(9003, 1) == "Kill Aamelia Windfield", "told to slay them: a kill after all")
+    check(ns.Data.Get(9004).objectives[1].need == 1, "a spell's rank is no count")
+    local names, mobs = ns.TargetButton.Names({ quest = 9001, kind = "objective", index = 1 })
+    check(names[1] == "Aamelia Windfield" and mobs == false, "the target button finds them and puts no skull on them")
+    local function live(text, kind, done) return { text = text, type = kind, finished = done or false, numFulfilled = 0, numRequired = 1 } end
+    local keepLog = log
+    log = { [9001] = { objectives = { live("0/1 Find Aamelia Windfield", "monster"), live("0/1 Listen to Alvarion Windfield's Story (Optional)", "monster") } },
+            [9005] = { objectives = { live("Tusk: 0/1", "item"), live("Brute slain: 0/1", "monster", true), live("Boar slain: 0/6", "monster") } } }
+    refresh()
+    check(line(9001, 1) == "Find Aamelia Windfield", "in the log: its own words, " .. line(9001, 1))
+    check(line(9001, 2):find("^Listen to Alvarion Windfield's Story"), "also when they are a sentence: " .. line(9001, 2))
+    check(select(2, ns.Score.ObjectiveSeconds(ns.Data.Get(9001), 2, o[2], 10)) == 0, "an optional objective gets no step")
+    -- The game's order differs from the data's: every line belongs to its own objective.
+    local a, rec = S.active[9005], ns.Data.Get(9005)
+    for i, want in ipairs({ "Boar", "Brute", "Tusk" }) do
+        check(rec.objectives[i].text == want and a.objectives[i].text:find(want, 1, true), "log and data line up: " .. want .. " / " .. tostring(a.objectives[i].text))
+    end
+    check(a.shown[1].text:find("Tusk"), "the card keeps the game's order")
+    check(line(9005, 1):find("^Kill Boar"), "still a kill: " .. line(9005, 1))
+    -- Names that contain each other, and lists that cannot be matched
+    npcs[292], npcs[293] = { name = "Rockjaw Trogg", minLevel = 3, maxLevel = 3, rank = 0, spawns = {}, zoneID = 14 }, { name = "Burly Rockjaw Trogg", minLevel = 3, maxLevel = 3, rank = 0, spawns = {}, zoneID = 14 }
+    quest(9006, { { { 292 }, { 293 } } }, "Kill 6 Troggs.")
+    local got = ns.Data.Arrange(9006, { { text = "Burly Rockjaw Trogg slain: 0/6", type = "monster" }, { text = "Rockjaw Trogg slain: 0/6", type = "monster" } })
+    check(got[1].text:find("^Rockjaw") and got[2].text:find("^Burly"), "similar names go to the right one")
+    local same = { { text = "x", type = "monster" }, { text = "y", type = "monster" } }
+    check(ns.Data.Arrange(9006, same) == same and ns.Data.Arrange(9001, { same[1] })[1] == same[1], "nothing to go by: the game's order stays")
+    log = keepLog
+    for id = 9001, 9006 do quests[id], ns.Data.index[id] = nil, nil end
+    for id = 290, 293 do npcs[id] = nil end
+    ns.Data.Invalidate(); refresh(); P.plan = oldPlan
+end)()
+
 -- Exploring: the step ends when the game says so, not when you reach the arrow
 ;(function()
     local Ex, P = ns.Explore, ns.Planner

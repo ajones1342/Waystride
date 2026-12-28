@@ -78,6 +78,8 @@ local function remaining(rec, i, o)
     local live = active.objectives[i]
     if live and #active.objectives == #rec.objectives then
         if live.finished then return 0 end
+        -- The quest is done without it.
+        if ns.Util.Usable(live.text) and type(live.text) == "string" and live.text:lower():find("(optional)", 1, true) then return 0 end
         return math.max(0, (live.need or 0) - (live.have or 0))
     end
     -- Objective lists do not line up; scale by overall progress.
@@ -106,6 +108,8 @@ function Sc.ObjectiveSeconds(rec, i, o, level)
         end
     elseif o.kind == "object" then
         secs = left * p.secondsPerObject
+    elseif o.kind == "npc" then
+        secs = left * (o.how == "talk" and 15 or p.secondsPerObject)
     else
         secs = 20
     end

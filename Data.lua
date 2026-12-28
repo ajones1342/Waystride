@@ -25,7 +25,7 @@ local HOLIDAY_SORTS = { [-21] = true, [-41] = true, [-378] = true, [-402] = true
                         [-1002] = true, [-1003] = true, [-1005] = true }
 
 -- Default counts when neither the client nor the objective text gives one.
-local DEFAULT_NEED = { kill = 8, item = 8, object = 4, event = 1 }
+local DEFAULT_NEED = { npc = 1, kill = 8, item = 8, object = 4, event = 1 }
 
 function D.Init()
     LQ = ns.LibQuestieDB
@@ -126,7 +126,8 @@ local function countsFromText(texts)
     local counts = {}
     if type(texts) ~= "table" then return counts end
     for i, line in ipairs(texts) do
-        local n = tonumber(string.match(line, "(%d+)"))
+        -- "Lesser Heal (Rank 2)" is no count.
+        local n = tonumber(string.match((line:gsub("%([Rr]ank %d+%)", "")), "(%d+)"))
         if n and n > 0 and n < 100 then counts[#counts + 1] = n end
     end
     return counts
@@ -189,6 +190,73 @@ local SMELTED = { [2840] = 2770, [3576] = 2771, [2841] = 2770, [3575] = 2772, [2
                   [3860] = 3858, [12359] = 10620 }
 D.SMELTED = SMELTED
 
+-- What a creature objective asks for, by QuestieDB's icon for it: talk to someone (5),
+-- or free, find, follow or inspect them (3, 4, 17). Everything else is a kill, and so are
+-- those whose quest text says to kill that very creature.
+local NPC_ICONS = { [5] = "talk", [3] = "act", [4] = "act", [17] = "act" }
+local KILL_WORDS = { "%f[%a]kill", "%f[%a]slay", "%f[%a]defeat" }
+local TALK_WORDS = { "%f[%a]speak", "%f[%a]talk", "%f[%a]listen", "%f[%a]learn" }
+local function npcTask(o, texts)
+    local how = NPC_ICONS[o[3] or 0]
+    local name = how and LQ.Npc.name(o[1])
+    if not name then return how end
+    local text = type(texts) == "table" and table.concat(texts, " "):lower() or ""
+    local function says(words)
+        for _, w in ipairs(words) do
+            local _, at = text:find(w)
+            local hit = at and text:find(name:lower(), at, true)
+            if hit and hit - at <= 40 then return true end
+        end
+    end
+    if says(KILL_WORDS) then return nil end
+    return says(TALK_WORDS) and "talk" or how
+end
+
+-- The quest log's objectives in the order our data has them. The data lists creatures,
+-- objects, items, credit groups and events in turn; the game lists them its own way, so
+-- they are matched by name and type. Unclear cases stay in the game's order.
+local LIVE_TYPE = { monster = 1, object = 2, item = 3, event = 5 }
+local function readList(id)
+    local ok, all = pcall(LQ.Quest.objectives, id)
+    if not ok or type(all) ~= "table" then return nil end
+    local out = {}
+    local function add(slot, name) out[#out + 1] = { slot = slot, name = type(name) == "string" and name ~= "" and name:lower() or nil } end
+    for _, o in ipairs(all[1] or {}) do add(1, o[2] or LQ.Npc.name(o[1])) end
+    for _, o in ipairs(all[2] or {}) do add(2, o[2] or LQ.Object.name(o[1])) end
+    for _, o in ipairs(all[3] or {}) do add(3, o[2] or LQ.Item.name(o[1])) end
+    for _, o in ipairs(all[5] or {}) do add(1, o[3] or LQ.Npc.name(o[2])) end
+    local okT, trigger = pcall(LQ.Quest.triggerEnd, id)
+    if okT and type(trigger) == "table" and trigger[2] then add(5, trigger[1]) end
+    return out
+end
+function D.Arrange(id, live)
+    if not LQ or #live < 2 then return live end
+    local ok, want = pcall(readList, id)
+    if not ok or not want or #want ~= #live then return live end
+    local function score(i, j)
+        local text = ns.Util.Usable(live[j].text) and type(live[j].text) == "string" and live[j].text:lower() or ""
+        local s = i == j and 0.001 or 0 -- only to settle ties
+        if want[i].name and text:find(want[i].name, 1, true) then s = s + 10 + #want[i].name / 100 end
+        if LIVE_TYPE[live[j].type or ""] == want[i].slot then s = s + 4 end
+        return s
+    end
+    local pairs_, same, got = {}, 0, 0
+    for i = 1, #want do
+        same = same + score(i, i)
+        for j = 1, #live do pairs_[#pairs_ + 1] = { i, j, score(i, j) } end
+    end
+    table.sort(pairs_, function(a, b)
+        if a[3] ~= b[3] then return a[3] > b[3] end
+        if a[1] ~= b[1] then return a[1] < b[1] end
+        return a[2] < b[2]
+    end)
+    local out, used = {}, {}
+    for _, p in ipairs(pairs_) do
+        if not out[p[1]] and not used[p[2]] then out[p[1]] = live[p[2]]; used[p[2]] = true; got = got + p[3] end
+    end
+    return got > same + 0.01 and out or live
+end
+
 local function buildObjectives(id, start)
     local out = {}
     local objectives = readQuest(id, "objectives") or {}
@@ -199,6 +267,13 @@ local function buildObjectives(id, start)
     local texts = readQuest(id, "objectivesText")
     -- A lone objective whose text has no number ("Tame a boar") is a single action.
     local single = numObjectives == 1 and #counts == 0 and type(texts) == "table" and #texts > 0
+    -- "Speak with Joe and kill 10 boars": the 10 is not for Joe.
+    local tasks, npcTasks = {}, 0
+    for i, o in ipairs(objectives[1] or {}) do
+        tasks[i] = npcTask(o, texts)
+        if tasks[i] then npcTasks = npcTasks + 1 end
+    end
+    local countedTasks = #counts >= numObjectives or npcTasks == numObjectives
     local function nextCount(kind)
         guessed = false
         if single then return 1 end
@@ -208,11 +283,14 @@ local function buildObjectives(id, start)
         return n or DEFAULT_NEED[kind]
     end
 
-    for _, o in ipairs(objectives[1] or {}) do        -- creatures
+    for i, o in ipairs(objectives[1] or {}) do        -- creatures
         local p = Geo.SpawnCenter(LQ.Npc.spawns(o[1]), start and start.area)
         local rank, mobLevel = npcInfo(o[1])
-        out[#out + 1] = { kind = "kill", id = o[1], text = o[2] or LQ.Npc.name(o[1]), need = nextCount("kill"), point = p,
-                          elite = rank > 0, mobLevel = mobLevel }
+        local task = tasks[i]
+        local kind = task and "npc" or "kill"
+        out[#out + 1] = { kind = kind, how = task, id = o[1], text = o[2] or LQ.Npc.name(o[1]),
+                          need = (not task or countedTasks) and nextCount(kind) or 1, point = p,
+                          elite = rank > 0 and task ~= "talk", mobLevel = mobLevel }
     end
     for _, o in ipairs(objectives[2] or {}) do        -- objects
         local p = Geo.SpawnCenter(LQ.Object.spawns(o[1]), start and start.area)
