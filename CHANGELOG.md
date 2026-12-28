@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fixed settings drawn on top of each other: "Sell card when bags are full" and "Mark the mob with a skull" shared a row with what follows them.
 - Objective lines match the quest log. "Find Aamelia Windfield" no longer reads "Kill Aamelia Windfield": about a third of the creature objectives are talking to, finding, freeing or inspecting someone, and now have their own wording, icon, time estimate and no kill XP. For quests you have, the line uses the quest log's own words. Each line's progress now belongs to the right objective when the game lists them in another order than the data, and optional objectives get no step.
 - Quest rewards: "Best for my spec" now always picks one. It takes the best upgrade your class can use right now, and otherwise the reward that sells for most. It used to leave the choice to you when a trinket could not be rated or a reward was still loading; it now waits up to three seconds for that. Stacks count at the price of the whole stack.
 - Fixed exploration steps that did not count as discovered. 99 of the 547 points lay outside the area they stood for, in Eastern Plaguelands nearly all of them; they now come from the areas' real outlines. A step ends when the game shows the area as uncovered, checked every second, and areas you uncover in passing leave the route. If a spot uncovers nothing, the arrow tries up to three more in the same area, then leaves it out until you reload.

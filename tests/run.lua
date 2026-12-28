@@ -2434,6 +2434,19 @@ do
     C_AddOns = oldA
 end
 
+-- No two settings on top of each other
+;(function()
+    local bad, prev = {}, nil
+    for _, r in ipairs(ns.Settings.rows) do
+        if prev then
+            local pair = prev[3] == 1 and r[3] == 2 and prev[2] == r[2]
+            if not pair and prev[2] - r[2] < 14 then bad[#bad + 1] = prev[1] .. " / " .. r[1] end
+        end
+        prev = r
+    end
+    check(#ns.Settings.rows > 60 and #bad == 0, "settings overlap: " .. table.concat(bad, "; "))
+end)()
+
 -- Settings profiles per character
 do
     local saveDB, saveProfile, saveName = WaystrideDB, ns.profile, ns.profileName

@@ -69,7 +69,18 @@ local LEFT, RIGHT_COL = 14, 210
 local y = -6
 local INNER = WIDTH - 40
 
+-- A checkbox in the left column leaves its row open for one on the right. Anything else
+-- that follows starts a new row. `rows` notes what went where: { label, y, column }.
+local halfRow = false
+St.rows = {}
+local function place(label, col)
+    if halfRow and col ~= 2 then y = y - 26 end
+    halfRow = col == 1
+    St.rows[#St.rows + 1] = { label, y, col }
+end
+
 local function section(text)
+    place(text)
     y = y - 10
     local fs = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     fs:SetPoint("TOPLEFT", LEFT, y)
@@ -82,6 +93,7 @@ local function section(text)
 end
 
 local function note(text)
+    place(text)
     local fs = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     fs:SetPoint("TOPLEFT", LEFT + 4, y)
     fs:SetWidth(INNER - 2 * LEFT - 8)
@@ -102,6 +114,7 @@ end
 
 -- Checkbox bound to get/set functions. col 2 places it in the right column.
 local function checkbox(label, get, set, tip, col)
+    place(label, col)
     local cb = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
     cb:SetSize(24, 24)
     cb:SetPoint("TOPLEFT", col == 2 and RIGHT_COL or LEFT, y + 4)
@@ -118,6 +131,7 @@ end
 
 -- Number with - and + buttons. Clicking holds no state beyond the profile value.
 local function stepper(label, key, min, max, step, tip, suffix)
+    place(label)
     local fs = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     fs:SetPoint("TOPLEFT", LEFT + 4, y)
     fs:SetText(label)
@@ -164,6 +178,7 @@ end
 
 -- Button that cycles through a list of values.
 local function cycler(label, values, names, get, set, tip)
+    place(label)
     local fs = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     fs:SetPoint("TOPLEFT", LEFT + 4, y)
     fs:SetText(label)
