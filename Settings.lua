@@ -436,7 +436,7 @@ checkbox("Learn First Aid and Cooking", function() return P().learnSecondaries e
 checkbox("Restock stops", function() return P().restockStops end, function(v) P().restockStops = v; changed() end,
     "When food, water, ammo, pet food or reagents run low, add a stop at the right kind of vendor.", 1)
 checkbox("Buy restocks at merchants", function() return P().autoRestock end, function(v) P().autoRestock = v end,
-    "At any merchant, buy back up to your targets, the best version for your level.", 2)
+    "At any merchant, buy back up to your targets, the best version for your level. Set per character (profile). Other addons, such as Good-to-Go, may buy from a list of their own.", 2)
 stepper("Longest detour for extra stops", "serviceDetourSeconds", 60, 1800, 60,
     "Training, learning and restock stops only join the route when they add this much time or less. Class training and running out entirely get twice as long; Class training first has no limit.", "s")
 stepper("Food to carry", "foodTarget", 0, 60, 5, nil)

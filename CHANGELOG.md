@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fixed: food, water, ammo and pet food could be bought twice at one merchant, when the game reported the merchant opening twice or another addon had just bought the same. Purchases still on their way to your bags now count.
 - Pet skill route for hunters, together with the Houndmaster addon: which beasts to tame for a while to learn skills for your own pets, in the quickest order, with the stable stops. `/ws tame` or "Learn pet skills" in the menu.
 - The list beside the merchant window is easier to read: each item has its own row with the reason below it and a Buy button, instead of a long label running over the edges.
 - Farming: fishing. Pick Fish, or type a fish's name, for the best zones for your skill and a quiet place at the water, or a round of pools where enough are known (also those GatherMate2 has noted).

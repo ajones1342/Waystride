@@ -1221,6 +1221,29 @@ end
 check(spent <= 25, "restock stays within 25% of gold, spent " .. spent)
 GetMoney = function() return 100000 end
 
+;(function()   -- purchases on their way to the bags count
+    local keepBuy, keepTime, now = BuyMerchantItem, GetTime, GetTime() + 100
+    GetTime = function() return now end
+    buys = {}
+    BuyMerchantItem = function(i, q) keepBuy(i, q) ns.Shopping.Ordered(i, q) end
+    ns.Shopping.Restock()
+    local first = #buys
+    ns.Shopping.Restock()
+    check(first > 0 and #buys == first, "a second merchant event buys nothing more: " .. first .. " then " .. #buys)
+    now = now + 10
+    ns.Shopping.Restock()
+    check(#buys == first * 2, "purchases that never arrived are bought again later")
+    now = now + 10; buys = {}
+    for i, m in ipairs(merchant) do if m.id == 4541 then ns.Shopping.Ordered(i, 20) end end
+    ns.Shopping.Restock()
+    check(not table.concat(buys, ","):find("Bread"), "bread another addon just bought is not bought again")
+    now = now + 10; buys = {}; ns.profile.autoRestock = false
+    ns.Shopping.Restock()
+    check(#buys == 0, "nothing is bought with the option off")
+    ns.profile.autoRestock = true
+    BuyMerchantItem, GetTime = keepBuy, keepTime
+end)()
+
 -- Vendor upgrades, junk
 function GetMerchantItemLink(i) return i == 1 and "leather" or nil end
 check(#ns.Shopping.Upgrades() == 1, "leather chest listed as a vendor upgrade")

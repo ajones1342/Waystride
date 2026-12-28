@@ -50,10 +50,40 @@ local VENDOR_TITLES = {
     reagent = { "Reagent", "Trade Supplies", "General Goods" },
 }
 
-local function itemCount(id)
+local function inBags(id)
     local n = (C_Item and C_Item.GetItemCount and C_Item.GetItemCount(id)) or (GetItemCount and GetItemCount(id)) or 0
     return ns.Util.Usable(n) and n or 0
 end
+
+-- Bought a moment ago, by Waystride or any other addon, and maybe not in the bags
+-- yet: [id] = { base = in the bags before, n = ordered since, at = time }. Without
+-- it, a merchant event that fires twice, or a second restocking addon, buys twice.
+local ordered = {}
+local ARRIVES = 5   -- seconds; after that the bags tell the truth
+
+local function onTheWay(id)
+    local o = ordered[id]
+    local age = o and GetTime() - o.at
+    if age and (age < 0 or age > ARRIVES) then ordered[id], o = nil, nil end
+    return o
+end
+
+local function itemCount(id)
+    local n, o = inBags(id), onTheWay(id)
+    return o and math.max(n, o.base + o.n) or n
+end
+
+function Sh.Ordered(index, qty)
+    local id = GetMerchantItemID and GetMerchantItemID(index)
+    if not id then return end
+    local o = onTheWay(id)
+    if not o then
+        o = { base = inBags(id), n = 0 }
+        ordered[id] = o
+    end
+    o.n, o.at = o.n + (qty or 1), GetTime()
+end
+if hooksecurefunc and BuyMerchantItem then hooksecurefunc("BuyMerchantItem", Sh.Ordered) end
 
 local function totalOf(list)
     local n = 0
