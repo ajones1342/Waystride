@@ -1,4 +1,5 @@
--- Farm: loops to farm herbs, ore, chests, cloth, leather, or an item that mobs drop.
+-- Farm: loops to farm herbs, ore, chests, cloth, leather, or an item that mobs drop, and
+-- places to fish (Fishing.lua).
 --
 -- For something to farm, every zone for your level gets a loop: its spots in small
 -- groups, the richest part of the zone, in the shortest round trip that fits a lap. The
@@ -97,8 +98,53 @@ end
 
 -- What to farm -----------------------------------------------------------------------------
 
--- A target: { kind = herb/ore/both/chest/node/skin/leather/cloth/item, name, id, node }
-Fa.NAMES = { herb = "Herbs", ore = "Ore", both = "Herbs and ore", chest = "Chests", skin = "Skins" }
+-- A target: { kind = herb/ore/both/chest/node/fish/skin/leather/cloth/item, name, id, node }
+Fa.NAMES = { herb = "Herbs", ore = "Ore", both = "Herbs and ore", chest = "Chests", skin = "Skins", fish = "Fish" }
+
+-- What to gather, per profession: everything your skill allows, less what you unticked.
+-- Kept per character in ns.char.farmOff as { [name] = true }, so herbs you grow into are in.
+Fa.LISTS = { herb = {}, ore = {}, skin = {}, fish = {} }
+for _, f in ipairs(ns.Fishing.FISH) do table.insert(Fa.LISTS.fish, { name = f.name, need = ns.Fishing.FishNeed(f), note = f.note }) end
+for _, e in ipairs(ns.Gather.HERBS) do table.insert(Fa.LISTS.herb, { name = e[1], need = e[2] }) end
+for _, e in ipairs(ns.Gather.ORES) do table.insert(Fa.LISTS.ore, { name = e[1], need = e[2] }) end
+for _, c in ipairs(LEATHER) do table.insert(Fa.LISTS.skin, { name = c.name, lo = c.lo, hi = c.hi }) end
+
+function Fa.Picked(name) return not (ns.char and ns.char.farmOff and ns.char.farmOff[name]) end
+function Fa.Pick(name, on)
+    ns.char.farmOff = ns.char.farmOff or {}
+    ns.char.farmOff[name] = not on and true or nil
+end
+function Fa.PickAll(kind, on) for _, e in ipairs(Fa.LISTS[kind]) do Fa.Pick(e.name, on) end end
+-- How many are ticked, and of how many.
+function Fa.PickCount(kind)
+    local n = 0
+    for _, e in ipairs(Fa.LISTS[kind]) do if Fa.Picked(e.name) then n = n + 1 end end
+    return n, #Fa.LISTS[kind]
+end
+
+-- What a target of this kind leaves out, as it is ticked now; nil when nothing.
+local PARTS = { herb = { "herb" }, ore = { "ore" }, both = { "herb", "ore" }, skin = { "skin" }, fish = { "fish" } }
+local function leftOut(kind, id)
+    local off
+    if id then return nil end -- asked for by name
+    for _, k in ipairs(PARTS[kind] or {}) do
+        for _, e in ipairs(Fa.LISTS[k]) do if not Fa.Picked(e.name) then off = off or {}; off[e.name] = true end end
+    end
+    return off
+end
+-- Whether you are farming this very thing in this zone.
+function Fa.Farming(t, area)
+    local a = Fa.Active()
+    if not a or not t or a.area ~= area or a.name ~= t.name then return false end
+    for n in pairs(a.off or {}) do if not (t.off and t.off[n]) then return false end end
+    for n in pairs(t.off or {}) do if not (a.off and a.off[n]) then return false end end
+    return true
+end
+-- Which leather a beast of this level has.
+local function leatherOf(level)
+    for _, c in ipairs(LEATHER) do if level <= c.hi then return c.name end end
+    return LEATHER[#LEATHER].name
+end
 
 local MOBS = { cloth = true, item = true, skin = true, leather = true }
 local function mode(t) return MOBS[t.kind] and "mob" or "node" end
@@ -123,9 +169,10 @@ function Fa.Parse(text)
     elseif low == "both" or low == "herbs and ore" then t = { kind = "both" }
     elseif low == "chests" or low == "chest" or low == "treasure" then t = { kind = "chest" }
     elseif low == "skins" or low == "skin" or low == "skinning" or low == "leather" then t = { kind = "skin" }
+    elseif low == "fish" or low == "fishing" or low == "fishes" then t = { kind = "fish" }
     elseif low == "cloth" then t = Fa.ClothFor(ns.State.level) end
     if t then t.name = t.name or Fa.NAMES[t.kind]; t.want = want; return t end
-    if low == "" then return nil, "Say what to farm: herbs, ore, chests, skins, cloth, or the name of an item." end
+    if low == "" then return nil, "Say what to farm: herbs, ore, chests, skins, fish, cloth, or the name of an item." end
     for _, c in ipairs(CLOTH) do
         if link == c.id or (not link and #low >= 3 and c.name:lower():find(low, 1, true)) then return { kind = "cloth", id = c.id, name = c.name, want = want } end
     end
@@ -136,6 +183,8 @@ function Fa.Parse(text)
         local node = ns.Gather.FindNode((low:gsub("%s+ore$", "")))
         if node then return { kind = "node", node = node, name = node, want = want } end
     end
+    local fish = ns.Fishing.Find(low, link)
+    if fish then return { kind = "fish", id = fish.id, name = fish.name, want = want } end
     local I = ns.LibQuestieDB.Item
     local id = link or tonumber(low)
     if not id then
@@ -170,7 +219,7 @@ local CHESTS = { "Battered Chest", "Tattered Chest", "Solid Chest", "Large Batte
 local function nodeSpots(t)
     local names, why = {}, nil
     if t.kind == "chest" then for _, n in ipairs(CHESTS) do names[#names + 1] = { n, 0 } end
-    else names, why = ns.Gather.Known(t.kind, t.node) end
+    else names, why = ns.Gather.Known(t.kind, t.node, t.off) end
     local out = {}
     for _, e in ipairs(names) do
         for _, id in ipairs(ns.Gather.Ids(e[1])) do
@@ -198,13 +247,19 @@ local function mobSpots(t)
     local ids, band = {}, BAND[t.id]
     local skill = skins(t) and ns.Gather.Skinning()
     if skins(t) and not skill then return {}, "You have not learned Skinning." end
+    if t.kind == "skin" and t.off then
+        local some = false
+        for _, c in ipairs(LEATHER) do some = some or not t.off[c.name] end
+        if not some then return {}, "Nothing is ticked. Pick what to gather with the lists above." end
+    end
     local lowSkill, highBeast
     if t.kind == "item" then ids = ns.LibQuestieDB.Item.npcDrops(t.id) or {}
     elseif skill then
         -- Neutral animals too, which are in no list of enemies.
         for id, info in pairs(NI.info) do
             if (info.rank or 0) == 0 and (info.flags or 0) == 0 and (id < 200000 or id >= 250000) and info.max >= 3
-                and (not band or (info.min >= band.lo and info.max <= band.hi)) and Fa.IsBeast(id) then
+                and (not band or (info.min >= band.lo and info.max <= band.hi))
+                and not (t.kind == "skin" and t.off and t.off[leatherOf(info.max)]) and Fa.IsBeast(id) then
                 if info.max > top then highBeast = true end
                 if ns.Gather.SkinNeed(info.max) <= skill then ids[#ids + 1] = id
                 elseif info.max <= top then lowSkill = math.min(lowSkill or 999, ns.Gather.SkinNeed(info.max)) end
@@ -389,7 +444,50 @@ end
 function Fa.ZoneName(area) return Geo.AreaName(area) or ns.Explore.Name(Geo.UiMapForArea(area)) end
 
 -- Zones for a target, the best first. Yields.
+local function fishPlan(t, map)
+    return ns.Fishing.Plan(map, function(f) return t.id == f.id or not t.id and not (t.off and t.off[f.name]) end,
+        function(pools) return #pools >= MIN_SPOTS and loopFor(pools, "node", ns.State.level) or nil end)
+end
+
+local function lookFish(t)
+    local skill, out, high, low, some = ns.Fishing.Skill(), {}, false, nil, false
+    if not skill then return out, "You have not learned Fishing." end
+    local me, level, maps = Geo.PlayerPoint(), ns.State.level, {}
+    for _, f in ipairs(ns.Fishing.FISH) do
+        if t.id == f.id or not t.id and not (t.off and t.off[f.name]) then
+            some = true
+            for _, map in ipairs(f.maps) do maps[map] = true end
+        end
+    end
+    if not some then return out, "Nothing is ticked. Pick what to gather with the lists above." end
+    for map in pairs(maps) do
+        local area, need = Geo.AreaForUiMap(map), ns.Fishing.Need(map)
+        if not area or not zoneOk(area, "node") then high = true
+        elseif skill < need then low = math.min(low or 999, need)
+        else
+            local loop = fishPlan(t, map)
+            if loop then
+                loop.area, loop.name = area, Fa.ZoneName(area)
+                loop.away = me and Geo.TravelTime(me, loop.stops[1].p, level) or 0
+                loop.safe = ns.Fishing.Safe(map)
+                -- Where few fish get away, most of the catch is what you want, and mobs leave you alone.
+                loop.score = loop.share * (skill >= loop.safe and 1 or 0.4 + 0.6 * skill / loop.safe) / (1 + loop.away / 600)
+                    / (1 + (loop.stops[1].mobs or 0) / 10)
+                local home = HOME[map]
+                if home and home ~= ns.State.faction then loop.score = loop.score * 0.6 end
+                out[#out + 1] = loop
+            end
+        end
+        U.Yield()
+    end
+    table.sort(out, function(a, b) if a.score ~= b.score then return a.score > b.score end return a.area < b.area end)
+    if #out > 0 then return out end
+    return out, low and string.format("The zones for it need Fishing %d.", low) or high and "Only in zones above your level, or none of your side's."
+        or "No good place for it is known."
+end
+
 local function look(t)
+    if t.kind == "fish" then return lookFish(t) end
     local m = mode(t)
     local spots, why = (m == "mob" and mobSpots or nodeSpots)(t)
     local me, level, out, high = Geo.PlayerPoint(), ns.State.level, {}, false
@@ -421,6 +519,7 @@ function Fa.Find(t, done)
     if not ns.NpcIndex.ready then Fa.why = "Still reading the mob data. Try again in a moment." ns.Fire("WS_FARM_FOUND") return end
     Fa.turn = (Fa.turn or 0) + 1
     local mine = Fa.turn
+    t.off = leftOut(t.kind, t.id)
     Fa.target, Fa.results, Fa.why, Fa.searching = t, {}, nil, true
     local out, why
     local function start()
@@ -453,10 +552,12 @@ end
 
 function Fa.Start(t, loop)
     ns.char.focus, ns.char.cleanup, ns.char.explore = nil, nil, nil
-    ns.char.farm = { kind = t.kind, name = t.name, id = t.id, node = t.node, want = t.want, had = t.id and bags(t.id) or nil, area = loop.area }
+    ns.char.farm = { kind = t.kind, name = t.name, id = t.id, node = t.node, want = t.want, off = t.off, had = t.id and bags(t.id) or nil, area = loop.area }
     Fa.loop, Fa.lap, Fa.left = loop, 0, nil
-    ns.Print(string.format("Farming %s in %s: %d spots, about %d minutes a lap. /ws farm stop to go back to your route.",
-        t.name, loop.name, loop.spots, math.max(1, math.floor(loop.seconds / 60 + 0.5))))
+    if loop.stay then
+        ns.Print(string.format("Fishing in %s: %s. The skip button shows another place. /ws farm stop to go back to your route.", loop.name, loop.names))
+    else ns.Print(string.format("Farming %s in %s: %d spots, about %d minutes a lap. /ws farm stop to go back to your route.",
+        t.name, loop.name, loop.spots, math.max(1, math.floor(loop.seconds / 60 + 0.5)))) end
     ns.Planner.fresh = true
     ns.Planner.Replan(false, false)
     ns.Fire("WS_FARM_FOUND")
@@ -479,7 +580,7 @@ function Fa.Steps()
     if not Fa.left or #Fa.left == 0 then
         Fa.lap = (Fa.lap or 0) + 1
         local me, at, bd = Geo.PlayerPoint(), 1, nil
-        for i, c in ipairs(loop.stops) do
+        for i, c in ipairs(loop.stay and {} or loop.stops) do -- fishing: the quietest place first
             local d = me and me.c == c.p.c and Geo.Distance(me, c.p)
             if d and (not bd or d < bd) then at, bd = i, d end
         end
@@ -492,9 +593,10 @@ function Fa.Steps()
     for _, c in ipairs(Fa.left) do
         local p = Geo.Copy(c.p)
         p.area = p.area or a.area
-        local what = names(c.names)
+        local what = loop.stay and loop.names or names(c.names)
         steps[#steps + 1] = { quest = Fa.STOP, kind = "farm", point = p, stop = c, work = c.up * WORK[m], title = "Farm " .. a.name,
-                              action = m == "mob" and ((skins(a) and "Kill and skin " or "Kill ") .. what) or ("Look for " .. what .. (c.n > 1 and string.format(" (%d spots)", c.n) or "")) }
+                              action = loop.stay and string.format("Fish %s for %s", c.place:find("^near") and c.place or "at " .. c.place, what)
+                                  or m == "mob" and ((skins(a) and "Kill and skin " or "Kill ") .. what) or ("Look for " .. what .. (c.n > 1 and string.format(" (%d spots)", c.n) or "")) }
     end
     return steps
 end
@@ -502,9 +604,10 @@ end
 function Fa.Build()
     local a = Fa.Active()
     if not Fa.loop then
-        local t = { kind = a.kind, name = a.name, id = a.id, node = a.node }
-        local spots = (mode(a) == "mob" and mobSpots or nodeSpots)(t)
-        Fa.loop = spots[a.area] and loopFor(spots[a.area], mode(a), ns.State.level)
+        local t = { kind = a.kind, name = a.name, id = a.id, node = a.node, off = a.off }
+        local spots = a.kind ~= "fish" and (mode(a) == "mob" and mobSpots or nodeSpots)(t) or {}
+        if a.kind == "fish" then Fa.loop = fishPlan(t, Geo.UiMapForArea(a.area))
+        else Fa.loop = spots[a.area] and loopFor(spots[a.area], mode(a), ns.State.level) end
         if not Fa.loop then return nil end
         Fa.loop.area, Fa.loop.name = a.area, Fa.ZoneName(a.area)
     end
@@ -527,7 +630,7 @@ function Fa.Tick(now)
     end
     local plan = ns.Planner.plan
     local step = plan and plan.steps[1]
-    if not step or step.kind ~= "farm" then return end
+    if not step or step.kind ~= "farm" or (Fa.loop and Fa.loop.stay) then return end -- you fish until you stop
     local me, m = Geo.PlayerPoint(), mode(a)
     if not me or me.c ~= step.point.c or Geo.Distance(me, step.point) > NEAR[m] then return end
     now = now or GetTime()
@@ -551,6 +654,9 @@ function Fa.CardLine()
     local a = Fa.Active()
     if not a or not Fa.loop then return nil end
     local got = Fa.Got()
+    if Fa.loop.stay then
+        return "Skip for another place" .. (got and string.format(", %d%s caught", got, a.want and ("/" .. a.want) or "") or "")
+    end
     return string.format("Lap %d, %d of %d stops left%s", math.max(1, Fa.lap or 1), #(Fa.left or {}), #Fa.loop.stops,
         got and string.format(", %d%s gathered", got, a.want and ("/" .. a.want) or "") or "")
 end

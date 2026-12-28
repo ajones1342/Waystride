@@ -209,7 +209,7 @@ function GetLibQuestieDB() return Lib end
 
 -- Load the addon ------------------------------------------------------------------
 local ns = {}
-local files = { "Core", "Util", "Geo", "Data/TravelData", "Data/Holidays", "Data/Explore", "State", "Harvester", "Data", "NpcIndex", "Holiday", "Filter", "Score", "Danger", "Threat", "Defer", "Learn", "Stall", "Group", "Gear", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Supplies", "Shopping", "Services", "Hearth", "Session", "LevelUp", "Death", "Gather", "OnTheWay", "Pet", "Cleanup", "Explore", "Focus", "Completionist", "MainQuests", "Party", "Planner", "Travel", "SPF", "Navigation", "UI", "KillsPanel", "GearPanel", "GearFinder", "FinderPanel", "Farm", "FarmPanel", "LogCleanup", "Pace", "PacePanel", "AutoQuest", "Offered", "ItemButton", "TargetButton", "Sounds", "MapPins", "Panels", "Share", "Addons", "Settings", "Commands" }
+local files = { "Core", "Util", "Geo", "Data/TravelData", "Data/Holidays", "Data/Explore", "State", "Harvester", "Data", "NpcIndex", "Holiday", "Filter", "Score", "Danger", "Threat", "Defer", "Learn", "Stall", "Group", "Gear", "Rewards", "Graph", "Dungeons", "Legacy", "Professions", "Supplies", "Shopping", "Services", "Hearth", "Session", "LevelUp", "Death", "Gather", "Fishing", "OnTheWay", "Pet", "Cleanup", "Explore", "Focus", "Completionist", "MainQuests", "Party", "Planner", "Travel", "SPF", "Navigation", "UI", "KillsPanel", "GearPanel", "GearFinder", "FinderPanel", "Farm", "FarmPanel", "LogCleanup", "Pace", "PacePanel", "AutoQuest", "Offered", "ItemButton", "TargetButton", "Sounds", "MapPins", "Panels", "Share", "Addons", "Settings", "Commands" }
 for _, f in ipairs(files) do
     local chunk = assert(loadfile(f .. ".lua"))
     chunk("Waystride", ns)
@@ -3860,6 +3860,13 @@ end)()
     NI.info[9102], NI.info[9106] = nil, nil; check(not skin("skins") and Fa.why:find("Skinning 60", 1, true), "farm: says what skill is missing: " .. tostring(Fa.why))
     skinning = 60; sk = skin("skins"); check(sk and sk.names == "Gray Forest Wolf", "farm: more skill, more beasts")
     Fa.Start(Fa.target, sk); idle(); P.Replan(true); check(P.plan.farm and P.plan.steps[1].action == "Kill and skin Gray Forest Wolf", "farm: the card says to skin them"); ns.char.farm = nil; idle()
+    -- Only the leathers you ticked
+    NI.info[9102] = { min = 8, max = 8, rank = 0, flags = 0, friendly = "AH", zone = 14 }; mobs[9107][3] = 18; NI.info[9107].min, NI.info[9107].max = 18, 18; skinning = 100
+    sk = skin("skins"); check(sk and sk.names:find("Boar"), "farm: all leathers to begin with: " .. tostring(sk and sk.names))
+    Fa.Pick("Light Leather", false); sk = skin("skins"); check(sk and sk.names == "Gray Forest Wolf", "farm: an unticked leather is left out: " .. tostring(sk and sk.names))
+    sk = skin("light leather"); check(sk and sk.names == "Mottled Boar", "farm: asked for by name it still counts")
+    Fa.PickAll("skin", false); check(not skin("skins") and Fa.why:find("Nothing is ticked", 1, true), "farm: no leather ticked"); Fa.PickAll("skin", true)
+    NI.info[9102] = nil; mobs[9107][3] = 16; NI.info[9107].min, NI.info[9107].max = 16, 16; skinning = 60
     S.level = 12; check(not skin("light leather") and Fa.why:find("above your level", 1, true), "farm: says when the beasts are too high: " .. tostring(Fa.why))
     S.level = lv; Ga.Skinning = wasSkin; for id = 9106, 9108 do NI.info[id] = nil end
     NI.info[9102] = { min = 8, max = 8, rank = 0, flags = 0, friendly = "AH", zone = 14 }
@@ -3879,6 +3886,71 @@ end)()
     for i = 1, #ring do local a, b = ring[i], ring[i % #ring + 1]; around = around + ns.Geo.Distance(ns.Geo.FromArea(14, a[1], a[2]), ns.Geo.FromArea(14, b[1], b[2])) end
     check(pb and pb.spots == 12 and length(pb.stops) <= around * 1.01, "farm: a ring of spots is walked as a ring")
     check(not find("ore") and Fa.why:find("Mining", 1, true) and not find("dreamfoil") and Fa.why:find("270", 1, true), "farm: says what skill is missing")
+    -- Only the herbs and ore you ticked
+    Fa.Pick("Mageroyal", false); l = find("herbs"); check(l and l.names == "Peacebloom" and l.spots == 12, "farm: an unticked herb is left out: " .. tostring(l and l.names))
+    check(select(1, Fa.PickCount("herb")) == #ns.Gather.HERBS - 1 and Fa.PickCount("ore") == #ns.Gather.ORES, "farm: counted per profession")
+    Fa.Pick("Peacebloom", false); l = find("peacebloom"); check(l and l.names == "Peacebloom", "farm: typed by name, the list does not matter")
+    mine = 100; local realIds = Ga.Ids; Ga.Ids = function(n) return n == "Tin Vein" and { 9003 } or realIds(n) end -- looked up before these tests: none
+    l = find("both"); check(l and l.names == "Tin Vein", "farm: both follows both lists: " .. tostring(l and l.names))
+    Fa.Pick("Peacebloom", true); Fa.PickAll("ore", false); check(not find("ore") and Fa.why:find("Nothing is ticked", 1, true) and find("both").names == "Peacebloom", "farm: no ore ticked"); Fa.PickAll("ore", true); mine = nil; Ga.Ids = realIds
+    Fa.PickAll("herb", false); Fa.Pick("Dreamfoil", true); check(not find("herbs") and Fa.why:find("Dreamfoil needs 270", 1, true), "farm: only what is above your skill ticked: " .. tostring(Fa.why))
+    -- The loop you walk keeps what was ticked when you started, also after a reload
+    Fa.Pick("Peacebloom", true); l = find("herbs"); Fa.Start(Fa.target, l); idle(); P.Replan(true)
+    check(Fa.Farming(Fa.target, 14), "farm: this one is running")
+    Fa.PickAll("herb", true); find("herbs"); check(not Fa.Farming(Fa.target, 14), "farm: other ticks, another loop to start")
+    Fa.loop, Fa.left = nil, nil; P.Replan(true); check(P.plan.farm and Fa.loop.names == "Peacebloom", "farm: a reload keeps the picks of the loop: " .. tostring(Fa.loop and Fa.loop.names))
+    ns.char.farm, Fa.loop, Fa.left = nil, nil, nil; idle()
+    -- The menus
+    do
+        local Fp, items, oldMenu = ns.FarmPanel, {}, MenuUtil
+        local root = { CreateTitle = function(_, x) items.title = x end, CreateDivider = function() end, SetScrollMode = function() end,
+            CreateButton = function(_, x, f) items[x] = f end, CreateCheckbox = function(_, x, get, set) items[#items + 1] = { x, get, set } end }
+        MenuUtil = { CreateContextMenu = function(_, gen) gen(nil, root) end }
+        Fp.PickMenu(nil, Fp.LISTS[1])
+        check(#items == #ns.Gather.HERBS and items.title:find("Herbalism 80", 1, true) and items[1][2]() and items[#items][1]:find("needs 300", 1, true), "farm: a tick for every herb")
+        items.None(); idle(); check(Fa.PickCount("herb") == 0 and Fp.PickText(Fp.LISTS[1]) == "Herbs: none...", "farm: none")
+        items[1][3](); idle(); check(items[1][2]() and Fa.target.kind == "herb" and Fa.results[1] and Fa.results[1].names == "Peacebloom" and Fp.PickText(Fp.LISTS[1]):find("1 of", 1, true), "farm: a tick looks for zones again")
+        find("both"); items[1][3](); idle(); check(Fa.target.kind == "both", "farm: and stays with both")
+        items.All(); idle(); check(Fp.PickText(Fp.LISTS[1]) == "Herbs: all..." and not next(ns.char.farmOff), "farm: all")
+        for k = #items, 1, -1 do items[k] = nil end
+        Fp.PickMenu(nil, Fp.LISTS[4]); check(#items == #ns.Fishing.FISH and items.title:find("Fishing not learned", 1, true), "farm: the fish")
+        for k = #items, 1, -1 do items[k] = nil end
+        Fp.PickMenu(nil, Fp.LISTS[3]); check(#items == 5 and items[1][1]:find("Light Leather", 1, true), "farm: the leathers")
+        MenuUtil = oldMenu
+    end
+    -- Fishing
+    do
+        local Fi, rank, oldSkill, oldIds, oldPools, oldPlaces = ns.Fishing, nil, ns.Fishing.Skill, Ga.Ids, ns.Fishing.Pools, ns.Fishing.Places
+        Fi.Skill = function() return rank end
+        local quiet, busy = ns.Geo.FromUiMap(1411, 50, 50), ns.Geo.FromUiMap(1411, 60, 60)
+        Fi.Places = function(map, water) return map == 1411 and water == "coast" and { { p = quiet, name = "Echo Isles", mobs = 0 }, { p = busy, name = "near Zansoa", mobs = 3 } } or {} end
+        check(Fa.Parse("fishing").kind == "fish" and Fa.Parse("deviate fish 20").id == 6522 and Fa.Parse("deviate fish 20").want == 20 and Fa.Parse("item:6303").kind == "fish" and Fa.Parse("salmon").kind == "fish", "fish: what you type")
+        check(not find("fish") and Fa.why:find("not learned Fishing", 1, true), "fish: needs Fishing")
+        rank = 1; l = find("fish")
+        check(l and l.area == 14 and l.stay and l.names == "Slitherskin Mackerel" and l.safe == 25 and #l.stops == 2, "fish: a place at the water: " .. tostring(l and l.names or Fa.why))
+        local oldNeed = Fi.Need; Fi.Need = function() return 55 end
+        check(not find("mackerel") and Fa.why:find("Fishing 55", 1, true), "fish: says what skill is missing: " .. tostring(Fa.why)); Fi.Need = oldNeed
+        Fa.Pick("Raw Slitherskin Mackerel", false); check(not find("fish"), "fish: an unticked fish is left out")
+        Fa.PickAll("fish", false); check(not find("fish") and Fa.why:find("Nothing is ticked", 1, true), "fish: none ticked"); Fa.PickAll("fish", true)
+        count = 2; l = find("mackerel 5"); Fa.Start(Fa.target, l); idle(); P.Replan(true)
+        check(P.plan.farm and P.plan.steps[1].action == "Fish at Echo Isles for Slitherskin Mackerel" and P.plan.steps[1].point.x == quiet.x, "fish: the card: " .. tostring(P.plan.steps[1] and P.plan.steps[1].action))
+        ns.Geo.PlayerPoint = function() return quiet end; local many = #P.plan.steps
+        Fa.Tick(100); Fa.Tick(9000); check(#P.plan.steps == many and pcall(ns.UI.Refresh) and Fa.CardLine() == "Skip for another place, 0/5 caught", "fish: you stay until you stop: " .. tostring(Fa.CardLine()))
+        Fa.Skip(); idle(); check(P.plan.steps[1].action:find("near Zansoa", 1, true), "fish: skip shows another place")
+        Fa.loop, Fa.left = nil, nil; P.Replan(true); check(P.plan.farm and Fa.loop.stay, "fish: goes on after a reload")
+        count = 7; Fa.Tick(9001); check(not Fa.Active(), "fish: ends when you have enough"); idle(); ns.Geo.PlayerPoint = keep.me
+        -- Pools: noted by GatherMate2, a round when every fish wanted has them
+        GatherMate2FishDB = { [1440] = {} }
+        for i = 1, #ring do GatherMate2FishDB[1440][math.floor(ring[i][1] * 100 + 0.5) * 1000000 + math.floor(ring[i][2] * 100 + 0.5) * 100] = 108 end
+        check(#Fi.Pools(1440, { Fi.Find("raw sagefish") }) >= 12 and #Fi.Pools(1440, { Fi.Find("firefin") }) == #Fi.Pools(1440, { Fi.Find("firefin snapper") }), "fish: GatherMate2's pools count")
+        local pool = Fi.Plan(1440, function(f) return f.id == 21071 end, function(list) return #list >= 12 and { stops = {} } or nil end)
+        check(pool and not pool.stay, "fish: a round of pools")
+        Fi.Places = function(_, water) return { { p = quiet, name = water, mobs = 0 } } end
+        pool = Fi.Plan(1440, function() return true end, function() return { stops = {} } end)
+        check(pool and pool.stay and not pool.names:find("Sagefish", 1, true), "fish: open water when you want what bites there")
+        GatherMate2FishDB = nil
+        Fi.Skill, Ga.Ids, Fi.Pools, Fi.Places = oldSkill, oldIds, oldPools, oldPlaces
+    end
     ns.Explore.Levels = function() return 40, 50 end; check(not find("herbs") and Fa.why, "farm: no zone far above you"); ns.Explore.Levels = function() return 1, 10 end
     l = find("linen"); check(l and l.names == "Defias Bandit", "farm: cloth from humanoids at your level")
     local boar = find("chunk of boar meat"); check(boar and boar.names == "Mottled Boar", "farm: neutral mobs count, your own side's guards do not")
@@ -3909,7 +3981,7 @@ end)()
 
     LQ.Item, LQ.Object, LQ.Npc, Ga.Skills, NI.info, NI.byZone, NI.ready = keep.item, keep.object, keep.npc, keep.skills, keep.info, keep.zones, keep.ready
     ns.Print, C_Item, ns.Explore.Levels, ns.Geo.PlayerPoint, ns.Data.NpcName = keep.print, keep.C_Item, keep.levels, keep.me, keep.name
-    ns.char.farm, ns.char.focus, Fa.loop, Fa.left, Fa.results = nil, nil, nil, nil, {}; P.plan = keep.plan
+    ns.char.farm, ns.char.focus, ns.char.farmOff, Fa.loop, Fa.left, Fa.results = nil, nil, nil, nil, nil, {}; P.plan = keep.plan
 end)()
 
 -- Lead-in quests come before the quest they lead to -------------------------------------

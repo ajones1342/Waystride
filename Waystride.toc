@@ -47,6 +47,7 @@ Session.lua
 LevelUp.lua
 Death.lua
 Gather.lua
+Fishing.lua
 OnTheWay.lua
 Pet.lua
 Cleanup.lua

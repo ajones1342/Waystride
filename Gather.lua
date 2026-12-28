@@ -25,6 +25,7 @@ local ORES = {
     { "Gold Vein", 155 }, { "Mithril Deposit", 175 }, { "Truesilver Deposit", 230 }, { "Dark Iron Deposit", 230 },
     { "Small Thorium Vein", 245 }, { "Rich Thorium Vein", 275 },
 }
+Ga.HERBS, Ga.ORES = HERBS, ORES
 local NEAR = 90 -- yards from a step
 
 -- Skill in Herbalism and Mining, or nil when not learned.
@@ -88,19 +89,29 @@ end
 
 -- Nodes to farm with your skill: { {name, skill}, ... }, else an empty list and why.
 -- kind: "herb", "ore", "both", or "node" for the one called `node`.
-function Ga.Known(kind, node)
+-- off: { [name] = true } for those to leave out.
+function Ga.Known(kind, node, off)
     local herb, mine = Ga.Skills()
-    local out, need = {}, nil
+    local out, need, low, some = {}, nil, nil, false
     local function add(list, skill)
         for _, e in ipairs(list) do
-            if kind ~= "node" or e[1] == node then
-                if skill and skill >= e[2] then out[#out + 1] = e else need = need or e[2] end
+            if (kind ~= "node" or e[1] == node) and not (off and off[e[1]]) then
+                if skill then some = true end
+                if skill and skill >= e[2] then out[#out + 1] = e
+                else
+                    need = need or e[2]
+                    if skill and (not low or e[2] < low[1]) then low = { e[2], e[1] } end
+                end
             end
         end
     end
     if kind ~= "ore" then add(HERBS, herb) end
     if kind ~= "herb" then add(ORES, mine) end
     if #out > 0 then return out end
+    if kind ~= "node" and ((kind ~= "ore" and herb) or (kind ~= "herb" and mine)) then
+        if not some then return out, "Nothing is ticked. Pick what to gather with the lists above." end
+        return out, string.format("Your skill is too low for what you ticked: %s needs %d.", low[2], low[1])
+    end
     if kind == "herb" then return out, "You have not learned Herbalism." end
     if kind == "ore" then return out, "You have not learned Mining." end
     if kind == "both" then return out, "You have not learned Herbalism or Mining." end

@@ -165,7 +165,7 @@ function UI.OpenMenu(owner)
         root:CreateDivider()
         local n = UI.gearUpgrades or 0
         root:CreateButton(n > 0 and string.format("Gear  |cff4dff66(%d upgrade%s)|r", n, n == 1 and "" or "s") or "Gear", function() ns.GearPanel.Toggle() end)
-        root:CreateButton("Farming (herbs, ore, skins, cloth, items)", function() ns.FarmPanel.Toggle() end)
+        root:CreateButton("Farming (herbs, ore, skins, fish, cloth, items)", function() ns.FarmPanel.Toggle() end)
         root:CreateButton("Gear finder (upgrades to go and get)", function() ns.FinderPanel.Toggle() end)
         local goal = ns.GearFinder.Goal()
         if goal then root:CreateButton("|cff66dd66Stop going for " .. tostring(goal.name) .. "|r", function() ns.GearFinder.Clear() end) end

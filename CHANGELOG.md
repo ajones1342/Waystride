@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Farming: fishing. Pick Fish, or type a fish's name, for the best zones for your skill and a quiet place at the water, or a round of pools where enough are known (also those GatherMate2 has noted).
+- Farming: choose which herbs, ore, leathers and fish to gather. Each profession has its own list of ticks in the farming window, saved per character.
 - Fixed settings drawn on top of each other: "Sell card when bags are full" and "Mark the mob with a skull" shared a row with what follows them.
 - Objective lines match the quest log. "Find Aamelia Windfield" no longer reads "Kill Aamelia Windfield": about a third of the creature objectives are talking to, finding, freeing or inspecting someone, and now have their own wording, icon, time estimate and no kill XP. For quests you have, the line uses the quest log's own words. Each line's progress now belongs to the right objective when the game lists them in another order than the data, and optional objectives get no step.
 - Quest rewards: "Best for my spec" now always picks one. It takes the best upgrade your class can use right now, and otherwise the reward that sells for most. It used to leave the choice to you when a trinket could not be rated or a reward was still loading; it now waits up to three seconds for that. Stacks count at the price of the whole stack.
