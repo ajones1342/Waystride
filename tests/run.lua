@@ -3679,8 +3679,8 @@ end)()
     S.active, S.activeCount, S.classFile, ns.char.gearSpec, ns.char.gearGoal, ns.profile.classChainFocus = {}, 0, "HUNTER", nil, nil, true
     ns.Data.Invalidate(); G.Forget(true); Gf.Forget()
     P.forget = true; P.Replan(true)
-    -- The plan just started keeps notes of its own: let it finish before the finder is judged.
-    do local n = 0 while ns.Util.IsRunning("plan") and n < 5000 do ns.Util.Step(); n = n + 1 end end
+    -- A plan in the background keeps notes of its own: let it finish before the finder is judged.
+    local function settle() local n = 0 while ns.Util.IsRunning("plan") and n < 5000 do ns.Util.Step(); n = n + 1 end end
     local function look()
         Gf.Search(); local n = 0
         while ns.Util.IsRunning("gearfind") and n < 5000 do ns.Util.Step(); n = n + 1 end
@@ -3696,6 +3696,7 @@ end)()
     check(by[7010] and by[7010].source.kind == "vendor" and by[7010].source.npc == 8004 and not by[7013] and Gf.Cost(by[7010]) == 500, "finder: vendors of your side, nothing that takes tokens")
     check(by[7011] and by[7011].source.kind == "dungeon" and by[7011].source.dungeon == "TC" and Gf.Describe(by[7011].source):find("Npc 8006", 1, true), "finder: dungeon drops name the dungeon and the boss")
     ns.SetMode("hardcore"); G.Forget(true); by = look(); check(not by[7011] and not by[7007], "finder: hardcore leaves out dungeons and mobs near your level"); ns.SetMode("normal"); by = look()
+    settle()
     check(next(ns.Filter.assumeDone) == nil, "finder: leaves the planner's notes alone")
     ns.Filter.assumeDone[99] = true; look(); check(ns.Filter.assumeDone[99], "finder: also those of a plan in the making"); ns.Filter.assumeDone[99] = nil
 
