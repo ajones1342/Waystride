@@ -7,7 +7,8 @@
 -- to you in hardcore, as are escort and ambush quests.
 -- Turn in: completed quests, unless handing in costs gold.
 -- Rewards: with several to choose from, take the best upgrade for your spec (Gear.lua),
--- else the one that sells for most, or leave the choice to you (setting).
+-- else the one that sells for most, or leave the choice to you (setting). Only gear your
+-- class can use right now counts as an upgrade.
 -- Hold Shift when talking to a quest giver to do it yourself.
 
 local _, ns = ...
@@ -59,18 +60,20 @@ end
 
 -- Index of the reward to take, or nil to let the player choose. Also the reason.
 -- Which one is the best gear for your class and spec is Gear.lua's call.
-function AQ.ChooseReward(count, linkFor)
+-- amountFor(i): how many of it you get, for its worth at a merchant.
+AQ.LOADING = "reward info not loaded"
+function AQ.ChooseReward(count, linkFor, amountFor)
     if count <= 1 then return count == 1 and 1 or nil, "only one" end
     local mode = ns.profile.rewardChoice
     local prices = {}
     for i = 1, count do
         local link = linkFor(i)
         local _, _, _, _, _, _, _, _, equipLoc, _, price, classId = GetItemInfo(link or 0)
-        if not link or (equipLoc == nil and classId == nil) then return nil, "reward info not loaded" end
-        prices[i] = price or 0
+        if not link or (equipLoc == nil and classId == nil) then return nil, AQ.LOADING end
+        prices[i] = (price or 0) * math.max(1, amountFor and amountFor(i) or 1)
     end
     if mode ~= "value" then
-        local best, c, unsure = ns.Gear.BestReward(count, linkFor)
+        local best, c = ns.Gear.BestReward(count, linkFor)
         if mode == "ask" then
             return nil, best and string.format("your choice; best for your spec: %s, %s", linkFor(best), c.text) or "your choice"
         end
@@ -83,7 +86,6 @@ function AQ.ChooseReward(count, linkFor)
             local spec = ns.Gear.Spec()
             return best, "upgrade", c.text .. (spec and not c.byLevel and " for " .. spec.name or "")
         end
-        if unsure then return nil, "a trinket's effect cannot be rated" end
     end
     local value
     for i = 1, count do if prices[i] > 0 and (not value or prices[i] > prices[value]) then value = i end end
@@ -152,7 +154,17 @@ ns.On("QUEST_PROGRESS", function()
     if IsQuestCompletable and IsQuestCompletable() then CompleteQuest() end
 end)
 
-ns.On("QUEST_COMPLETE", function()
+-- Rewards the client has not seen yet take a moment to load: ask again for a while.
+local RETRY, TRIES = 0.25, 12
+local function choiceLink(i) return GetQuestItemLink("choice", i) end
+local function choiceAmount(i)
+    if not GetQuestItemInfo then return 1 end
+    local ok, _, _, n = pcall(GetQuestItemInfo, "choice", i)
+    return ok and ns.Util.Usable(n) and tonumber(n) or 1
+end
+
+local completing = 0
+local function complete(try, turn)
     if not AQ.ShouldTurnIn() then return end
     local money = GetQuestMoneyToGet and GetQuestMoneyToGet() or 0
     if money and money > 0 then
@@ -160,7 +172,17 @@ ns.On("QUEST_COMPLETE", function()
         return
     end
     local count = GetNumQuestChoices and GetNumQuestChoices() or 0
-    local choice, why, gain = AQ.ChooseReward(count, function(i) return GetQuestItemLink("choice", i) end)
+    local choice, why, gain = AQ.ChooseReward(count, choiceLink, choiceAmount)
+    if count > 1 and why == AQ.LOADING and try < TRIES then
+        local id = GetQuestID and GetQuestID()
+        C_Timer.After(RETRY, function()
+            -- Only while the same quest is still open.
+            if turn ~= completing or (GetQuestID and GetQuestID()) ~= id then return end
+            if QuestFrame and QuestFrame.IsShown and not QuestFrame:IsShown() then return end
+            complete(try + 1, turn)
+        end)
+        return
+    end
     if count > 1 and not choice then
         say("pick a reward yourself (" .. why .. ").")
         return
@@ -170,7 +192,12 @@ ns.On("QUEST_COMPLETE", function()
         GetQuestReward(count > 0 and choice or nil)
         if count > 1 then say(string.format("took %s (%s%s).", link or ("reward " .. choice), why, gain and ", " .. gain or "")) end
     end)
+end
+ns.On("QUEST_COMPLETE", function()
+    completing = completing + 1
+    complete(1, completing)
 end)
+ns.On("QUEST_FINISHED", function() completing = completing + 1 end)
 
 -- Shared quests and escort confirmations are never auto-accepted: they start fights.
 

@@ -2667,7 +2667,58 @@ end
     idx, why = choose(str, heal); check(idx == 2 and why == "sells for most", "no upgrade: the most valuable")
     local trinket = item(13, "INVTYPE_TRINKET", 4, 0, {})
     worn[13], worn[14] = ring, ring
-    check(choose(str, trinket) == nil, "a trinket it cannot rate is left to you")
+    items[trinket].price = 700
+    idx, why = choose(str, trinket)
+    check(idx == 2 and why == "sells for most", "a trinket it cannot rate goes by its price")
+    items[trinket].price = 1
+    check(choose(str, trinket) == 1, "and is left when the other sells for more")
+    -- Only gear the class can use is an upgrade, however good; the price decides the rest.
+    reset("MAGE", "frost", 20)
+    local plate = item(14, "INVTYPE_CHEST", 4, 3, { ITEM_MOD_INTELLECT_SHORT = 50 }, { price = 20 })
+    local junk = item(15, "INVTYPE_CHEST", 4, 1, {}, { price = 90 })
+    local far = item(16, "INVTYPE_CHEST", 4, 1, { ITEM_MOD_INTELLECT_SHORT = 50 }, { price = 30, req = 25 })
+    idx, why = choose(plate, junk, far)
+    check(idx == 2 and why == "sells for most", "mail and a level 25 robe are no upgrade for a level 20 mage: " .. tostring(idx) .. " " .. tostring(why))
+    -- A stack is worth all of it.
+    local potion = item(17, "", 0, 0, {}, { price = 25 })
+    idx = ns.AutoQuest.ChooseReward(2, function(i) return i == 1 and junk or potion end, function(i) return i == 2 and 5 or 1 end)
+    check(idx == 2, "five potions at 25 sell for more than one robe at 90")
+    -- Rewards that load late: picked once they are there, not handed back to you.
+    do
+        local old = { n = GetNumQuestChoices, link = GetQuestItemLink, info = GetQuestItemInfo, got = GetQuestReward, id = GetQuestID, after = C_Timer.After, turn = ns.profile.autoTurnIn }
+        local queue, got, open = {}, nil, 5
+        local function run() local q = queue queue = {} for _, fn in ipairs(q) do fn() end end
+        C_Timer.After = function(_, fn) queue[#queue + 1] = fn end
+        ns.profile.autoTurnIn = true
+        GetNumQuestChoices, GetQuestItemInfo = function() return 2 end, function(_, i) return "x", 1, i == 2 and 5 or 1 end
+        GetQuestItemLink = function(_, i) return i == 1 and junk or potion end
+        GetQuestReward, GetQuestID = function(i) got = i end, function() return open end
+        local late = items[potion]; items[potion] = nil
+        ns.Fire("QUEST_COMPLETE"); run(); run()
+        check(got == nil, "waits while a reward loads")
+        items[potion] = late; run(); run()
+        check(got == 2, "then takes it by itself: " .. tostring(got))
+        got, items[potion] = nil, nil
+        ns.Fire("QUEST_COMPLETE"); ns.Fire("QUEST_FINISHED"); items[potion] = late; run(); run()
+        check(got == nil, "not when you closed the window meanwhile")
+        items[potion] = nil
+        ns.Fire("QUEST_COMPLETE"); for _ = 1, 20 do run() end
+        check(got == nil and #queue == 0, "gives up in the end when it never loads")
+        items[potion] = late
+        GetNumQuestChoices, GetQuestItemLink, GetQuestItemInfo, GetQuestReward, GetQuestID, C_Timer.After, ns.profile.autoTurnIn = old.n, old.link, old.info, old.got, old.id, old.after, old.turn
+    end
+    -- Usable or not is only remembered once the tooltip has loaded.
+    do
+        local usable = false
+        C_Item.IsUsableItem = function() return usable end
+        reset("MAGE", "frost", 20)
+        local wand = item(18, "INVTYPE_CHEST", 4, 1, { ITEM_MOD_INTELLECT_SHORT = 9 })
+        check(choose(wand, junk) == 2, "not usable as far as the client knows yet")
+        usable = true
+        check(choose(wand, junk) == 1, "asked again once it has loaded")
+        C_Item.IsUsableItem = nil
+    end
+    reset("PALADIN", "retribution"); worn[13], worn[14] = ring, ring
     worn[13], worn[14] = nil, nil
     local plate = item(14, "INVTYPE_CHEST", 4, 4, { ITEM_MOD_STRENGTH_SHORT = 90 })
     check(G.Compare(plate) == nil, "plate below 40 is not an option")
@@ -3628,6 +3679,8 @@ end)()
     S.active, S.activeCount, S.classFile, ns.char.gearSpec, ns.char.gearGoal, ns.profile.classChainFocus = {}, 0, "HUNTER", nil, nil, true
     ns.Data.Invalidate(); G.Forget(true); Gf.Forget()
     P.forget = true; P.Replan(true)
+    -- The plan just started keeps notes of its own: let it finish before the finder is judged.
+    do local n = 0 while ns.Util.IsRunning("plan") and n < 5000 do ns.Util.Step(); n = n + 1 end end
     local function look()
         Gf.Search(); local n = 0
         while ns.Util.IsRunning("gearfind") and n < 5000 do ns.Util.Step(); n = n + 1 end

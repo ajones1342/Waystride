@@ -311,7 +311,10 @@ local function wearable(f)
     local ok = f.req <= (ns.State.level or 1) and G.CouldWear(f.class, f.sub, f.loc)
     if ok then
         local red = redLine(f.link)
-        if red == nil then red = C_Item and ask(C_Item.IsUsableItem, f.link) == false end
+        if red == nil then
+            -- The tooltip is still loading: a guess for now, asked again next time.
+            return not (C_Item and ask(C_Item.IsUsableItem, f.link) == false)
+        end
         ok = not red
     end
     wearCache[f.link] = ok and true or false
@@ -524,20 +527,19 @@ function G.Forget(all)
     if all then wipe(wearCache); learned = nil end
 end
 
--- The best quest reward for your spec: index, comparison, and whether one of them is a
--- trinket whose effect cannot be rated.
+-- The best quest reward for your spec: index and comparison. nil when none is an upgrade
+-- you can use. A trinket's effect has no stats to rate, so one only counts in an empty slot.
 function G.BestReward(count, linkFor)
-    local best, pick, unsure = nil, nil, false
+    local best, pick = nil, nil
     for i = 1, count do
         local c = G.Compare(linkFor(i))
         if c then
-            if c.effect then unsure = true end
             -- Ratings and item levels do not mix: a rated item goes before an unrated one.
             if c.upgrade and (not pick or (pick.byLevel and not c.byLevel)
                 or ((pick.byLevel or false) == (c.byLevel or false) and c.gain > pick.gain)) then best, pick = i, c end
         end
     end
-    return best, pick, unsure
+    return best, pick
 end
 
 -- Auto-equip ------------------------------------------------------------------------------
