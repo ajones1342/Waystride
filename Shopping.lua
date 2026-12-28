@@ -295,11 +295,12 @@ end
 Sh.Money = money
 
 -- A small list beside the merchant window.
+local WIDTH, ROW = 260, 32
 local panel
 local function ensurePanel()
     if panel or not MerchantFrame then return panel end
     panel = CreateFrame("Frame", "WaystrideMerchant", MerchantFrame, "BackdropTemplate")
-    panel:SetSize(240, 40)
+    panel:SetSize(WIDTH, 40)
     panel:SetPoint("TOPLEFT", MerchantFrame, "TOPRIGHT", 4, -20)
     panel:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
                         edgeSize = 14, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
@@ -309,7 +310,7 @@ local function ensurePanel()
     panel.title:SetText("Waystride")
     panel.text = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     panel.text:SetPoint("TOPLEFT", 8, -26)
-    panel.text:SetWidth(224)
+    panel.text:SetWidth(WIDTH - 16)
     panel.text:SetJustifyH("LEFT")
     panel.buttons = {}
     return panel
@@ -329,6 +330,43 @@ function Sh.ForQuests()
     return ns.Supplies.AtMerchant(items)
 end
 
+-- One row: the item, why below it, and a Buy button. Long names are cut off; pointing
+-- at the row shows the item and the whole reason.
+local function newRow(p)
+    local r = CreateFrame("Frame", nil, p)
+    r:SetSize(WIDTH - 16, ROW - 2)
+    r:EnableMouse(true)
+    r.buy = CreateFrame("Button", nil, r, "UIPanelButtonTemplate")
+    r.buy:SetSize(48, 22)
+    r.buy:SetPoint("RIGHT", 0, 0)
+    r.buy:SetText("Buy")
+    r.item = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.item:SetPoint("TOPLEFT", 0, -3)
+    r.why = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.why:SetPoint("TOPLEFT", 0, -16)
+    r.why:SetTextColor(0.65, 0.65, 0.65)
+    for _, fs in ipairs({ r.item, r.why }) do
+        fs:SetWidth(WIDTH - 16 - 54)
+        fs:SetJustifyH("LEFT")
+        if fs.SetWordWrap then fs:SetWordWrap(false) end
+    end
+    r:SetScript("OnEnter", function(self)
+        if not self.up then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        if GameTooltip.SetMerchantItem then GameTooltip:SetMerchantItem(self.up.index) else GameTooltip:AddLine(self.up.link) end
+        GameTooltip:AddLine(Sh.RowText(self.up)[2], 1, 0.82, 0, true)
+        GameTooltip:Show()
+    end)
+    r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    return r
+end
+
+-- What a row says: the item, with how many when more than one, and why.
+function Sh.RowText(up)
+    local why = tostring(up.text or "")
+    return { (tostring(up.link):gsub("^1 ", "")), why:sub(1, 1):upper() .. why:sub(2) }
+end
+
 function Sh.ShowPanel(lines, upgrades)
     local p = ensurePanel()
     if not p then return end
@@ -339,16 +377,18 @@ function Sh.ShowPanel(lines, upgrades)
         if i > 4 then break end
         local b = p.buttons[i]
         if not b then
-            b = CreateFrame("Button", nil, p, "UIPanelButtonTemplate")
-            b:SetSize(224, 22)
+            b = newRow(p)
             p.buttons[i] = b
         end
         b:ClearAllPoints()
         b:SetPoint("TOPLEFT", 8, y)
-        b:SetText(string.format("Buy %s (%s)", up.link, up.text))
-        b:SetScript("OnClick", function() Sh.BuyExtra(up) b:Hide() end)
+        b.up = up
+        local text = Sh.RowText(up)
+        b.item:SetText(text[1])
+        b.why:SetText(text[2])
+        b.buy:SetScript("OnClick", function() Sh.BuyExtra(up) b:Hide() end)
         b:Show()
-        y = y - 24
+        y = y - ROW
     end
     p:SetHeight(-y + 8)
     p:SetShown(#lines > 0 or #upgrades > 0)
@@ -366,13 +406,13 @@ ns.On("MERCHANT_SHOW", function()
         local bought = Sh.Restock()
         if #bought > 0 then lines[#lines + 1] = "Bought " .. table.concat(bought, ", ") .. "." end
         local ups = Sh.Upgrades()
-        if #ups > 0 then lines[#lines + 1] = "Upgrades sold here:" end
         local later = Sh.ForQuests()
-        if #later > 0 and #ups == 0 then lines[#lines + 1] = "For your quests:" end
+        local head = #ups > 0 and (#later > 0 and "Worth buying here:" or "Upgrades sold here:") or #later > 0 and "For your quests:" or nil
+        lines[#lines + 1] = head
         for i = #later, 1, -1 do table.insert(ups, 1, later[i]) end
         Sh.ShowPanel(lines, ups)
         if ns.profile.autoQuestChat then
-            for _, l in ipairs(lines) do if l ~= "Upgrades sold here:" and l ~= "For your quests:" then ns.Print(l) end end
+            for _, l in ipairs(lines) do if l ~= head then ns.Print(l) end end
         end
         ns.Fire("WS_PROGRESS")
     end)

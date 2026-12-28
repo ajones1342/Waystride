@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The list beside the merchant window is easier to read: each item has its own row with the reason below it and a Buy button, instead of a long label running over the edges.
 - Farming: fishing. Pick Fish, or type a fish's name, for the best zones for your skill and a quiet place at the water, or a round of pools where enough are known (also those GatherMate2 has noted).
 - Farming: choose which herbs, ore, leathers and fish to gather. Each profession has its own list of ticks in the farming window, saved per character.
 - Fixed settings drawn on top of each other: "Sell card when bags are full" and "Mark the mob with a skull" shared a row with what follows them.

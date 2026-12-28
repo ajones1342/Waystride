@@ -2434,6 +2434,37 @@ do
     C_AddOns = oldA
 end
 
+-- The merchant list: item and reason on their own lines, a small Buy button
+;(function()
+    local Sh, made, oldCreate, oldMerchant = ns.Shopping, {}, CreateFrame, MerchantFrame
+    local function thing()
+        local t = { kids = {}, shown = true }
+        return setmetatable(t, { __index = function(_, k)
+            if k == "CreateFontString" then return function() local f = thing(); t.kids[#t.kids + 1] = f; return f end end
+            if k == "SetText" then return function(self, v) self.said = v end end
+            if k == "SetWidth" then return function(self, v) self.wide = v end end
+            if k == "SetSize" then return function(self, a) self.wide = a end end
+            if k == "SetScript" then return function(self, e, f) self["on" .. e] = f end end
+            if k == "GetStringHeight" then return function() return 12 end end
+            if k == "Hide" then return function(self) self.shown = false end end
+            if k == "Show" then return function(self) self.shown = true end end
+            if k == "item" or k == "why" or k == "buy" or k == "up" then return nil end
+            return function() end
+        end })
+    end
+    MerchantFrame = thing()
+    CreateFrame = function() local f = thing(); made[#made + 1] = f; return f end
+    Sh.ShowPanel({ "For your quests:" }, { { index = 1, qty = 1, link = "1 [Fine Thread]", text = "for Bartolo's Yeti Fur Cloak" }, { index = 2, qty = 3, link = "3 [Soothing Spices]", text = "for Soothing Spices" } })
+    local p, a, b = made[1], made[2], made[4]
+    check(a and a.item.said == "[Fine Thread]" and a.why.said == "For Bartolo's Yeti Fur Cloak" and a.buy.said == "Buy", "merchant: item, reason and button apart: " .. tostring(a and a.item and a.item.said))
+    check(b and b.item.said == "3 [Soothing Spices]", "merchant: how many, when more than one")
+    check(a.item.wide + a.buy.wide <= a.wide and a.wide < p.wide, "merchant: the text stays clear of the button, the row inside the panel")
+    local bought, was = nil, Sh.BuyExtra
+    Sh.BuyExtra = function(up) bought = up.index end
+    b.buy.onClick, bought = b.buy.onOnClick, nil; b.buy.onClick(); check(bought == 2 and not b.shown and a.shown, "merchant: Buy buys that one")
+    Sh.BuyExtra, CreateFrame, MerchantFrame = was, oldCreate, oldMerchant
+end)()
+
 -- No two settings on top of each other
 ;(function()
     local bad, prev = {}, nil
