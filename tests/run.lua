@@ -2802,6 +2802,26 @@ end
     local far = item(16, "INVTYPE_CHEST", 4, 1, { ITEM_MOD_INTELLECT_SHORT = 50 }, { price = 30, req = 25 })
     idx, why = choose(plate, junk, far)
     check(idx == 2 and why == "sells for most", "mail and a level 25 robe are no upgrade for a level 20 mage: " .. tostring(idx) .. " " .. tostring(why))
+    -- Tower Defense: leather bracers (1 stamina, 28 armor) or mail legs, for a hunter below 40.
+    reset("HUNTER", "beast-mastery", 11)
+    local bracers = item(263338, "INVTYPE_WRIST", 4, 2, { ITEM_MOD_STAMINA_SHORT = 1, RESISTANCE0_NAME = 28 }, { price = 20 })
+    local legs = item(263340, "INVTYPE_LEGS", 4, 3, { ITEM_MOD_AGILITY_SHORT = 3, RESISTANCE0_NAME = 113 }, { price = 60 })
+    local old = item(7277, "INVTYPE_WRIST", 4, 2, { RESISTANCE0_NAME = 21 })
+    wear(9, old)
+    idx, why = choose(bracers, legs)
+    check(idx == 1 and why == "upgrade", "bracers three times as good are an upgrade: " .. tostring(why))
+    local same = item(7278, "INVTYPE_WRIST", 4, 2, { RESISTANCE0_NAME = 28 })
+    check(not G.Compare(same).upgrade, "7 more armor alone is not")
+    wear(9, bracers)
+    idx, why = choose(bracers, legs)
+    check(idx == 1 and why == "sells for most of those you can wear", "no upgrade: not the mail legs, though they sell for more: " .. tostring(why))
+    check(choose(legs, plate) == 1, "nothing wearable: the most valuable")
+    ns.profile.rewardChoice = "value"
+    check(choose(bracers, legs) == 2, "most gold still takes the most valuable")
+    ns.profile.rewardChoice = "upgrade"
+    reset("HUNTER", "beast-mastery", 40); wear(7, item(263341, "INVTYPE_LEGS", 4, 2, { ITEM_MOD_AGILITY_SHORT = 1 }))
+    check(choose(bracers, legs) == 2, "at 40 the mail legs count")
+    reset("MAGE", "frost", 20)
     -- A stack is worth all of it.
     local potion = item(17, "", 0, 0, {}, { price = 25 })
     idx = ns.AutoQuest.ChooseReward(2, function(i) return i == 1 and junk or potion end, function(i) return i == 2 and 5 or 1 end)

@@ -7,8 +7,8 @@
 -- to you in hardcore, as are escort and ambush quests.
 -- Turn in: completed quests, unless handing in costs gold.
 -- Rewards: with several to choose from, take the best upgrade for your spec (Gear.lua),
--- else the one that sells for most, or leave the choice to you (setting). Only gear your
--- class can use right now counts as an upgrade.
+-- else the one that sells for most among those you can wear, or leave the choice to you
+-- (setting). Only gear your class can use right now counts as an upgrade.
 -- Hold Shift when talking to a quest giver to do it yourself.
 
 local _, ns = ...
@@ -87,9 +87,21 @@ function AQ.ChooseReward(count, linkFor, amountFor)
             return best, "upgrade", c.text .. (spec and not c.byLevel and " for " .. spec.name or "")
         end
     end
-    local value
-    for i = 1, count do if prices[i] > 0 and (not value or prices[i] > prices[value]) then value = i end end
-    if value then return value, "sells for most" end
+    -- Gear you cannot wear is passed over while there is some you can. Things that are
+    -- not gear (potions, bags) still count by their price. "Most gold" takes any.
+    local skip, some = {}, false
+    for i = 1, mode ~= "value" and count or 0 do
+        local can = ns.Gear.Wearable(linkFor(i))
+        if can then some = true elseif can == false then skip[i] = true end
+    end
+    local value, most
+    for i = 1, count do
+        if prices[i] > 0 then
+            if not most or prices[i] > prices[most] then most = i end
+            if not (some and skip[i]) and (not value or prices[i] > prices[value]) then value = i end
+        end
+    end
+    if value then return value, value == most and "sells for most" or "sells for most of those you can wear" end
     return nil, "your choice"
 end
 

@@ -42,7 +42,9 @@ local HANDS = { INVTYPE_WEAPON = true, INVTYPE_2HWEAPON = true, INVTYPE_WEAPONMA
                 INVTYPE_WEAPONOFFHAND = true, INVTYPE_HOLDABLE = true, INVTYPE_SHIELD = true }
 local MIN_ILVL = 3     -- item levels that count as an upgrade when stats are not available
 local MIN_SHARE = 0.02 -- a rating must beat what you wear by this share
-local MIN_GAIN = 0.5   -- and by this many points
+local MIN_GAIN = 0.5   -- and by this many points,
+-- or, for early gear that is only worth a point or so in all, by a large share:
+local BIG_SHARE, SMALL_GAIN = 0.25, 0.1
 
 -- Specs and stat weights ------------------------------------------------------------
 -- Leveling values, in points of the spec's main stat. HIT, CRIT, HASTE, EXP, DODGE,
@@ -321,6 +323,13 @@ local function wearable(f)
     return wearCache[f.link]
 end
 
+-- The same for an item link: nil when it is not gear, or not loaded.
+function G.Wearable(link)
+    local f = facts(link)
+    if not f then return nil end
+    return wearable(f)
+end
+
 -- Is this kind of weapon or armor for your class at your level? Needs no item loaded.
 function G.CouldWear(kind, sub, loc)
     local cls, level, ok = class(), ns.State.level or 1, true
@@ -440,7 +449,8 @@ local function wornHands()
 end
 
 local function isUpgrade(gain, over)
-    return gain >= MIN_GAIN and gain >= over * MIN_SHARE
+    if gain >= MIN_GAIN then return gain >= over * MIN_SHARE end
+    return gain >= SMALL_GAIN and gain >= over * BIG_SHARE
 end
 
 -- Compare an item with what you wear.

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Quest rewards: with no upgrade among them, Waystride no longer takes gear you cannot wear (mail for a hunter below 40) just because it sells for more, as long as there is a reward you can wear.
+- Fixed: early gear was often not seen as an upgrade. Bracers three times as good as the ones you wear were passed over because the gain was under half a point; a gain of a quarter or more now counts for small items too.
 - Fixed: food, water, ammo and pet food could be bought twice at one merchant, when the game reported the merchant opening twice or another addon had just bought the same. Purchases still on their way to your bags now count.
 - Pet skill route for hunters, together with the Houndmaster addon: which beasts to tame for a while to learn skills for your own pets, in the quickest order, with the stable stops. `/ws tame` or "Learn pet skills" in the menu.
 - The list beside the merchant window is easier to read: each item has its own row with the reason below it and a Buy button, instead of a long label running over the edges.

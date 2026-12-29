@@ -400,7 +400,7 @@ checkbox("Only quests Waystride would do", function() return P().autoAcceptOnlyR
     "Skip quests that are grey, too high, PvP, unsafe in hardcore, or otherwise not for this character.")
 cycler("Quest reward", { "upgrade", "value", "ask" }, { "Best for my spec", "Most gold", "Let me choose" },
     function() return P().rewardChoice end, function(v) P().rewardChoice = v end,
-    "With several rewards: take the best gear upgrade for your class and spec, else the one that sells for most. Most gold always takes the most valuable. Let me choose leaves it to you and says in chat which one rates best.")
+    "With several rewards: take the best gear upgrade for your class and spec, else the one that sells for most among those you can wear. Most gold always takes the most valuable. Let me choose leaves it to you and says in chat which one rates best.")
 checkbox("Say what was done in chat", function() return P().autoQuestChat end, function(v) P().autoQuestChat = v end)
 
 section("Gear")
